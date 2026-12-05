@@ -9,14 +9,14 @@ Homebridge plugin for pre-lit Christmas trees controlled by the **LEDUP** iPhone
 
 You don't pair anything. The tree only listens for broadcasts, so the Raspberry Pi just needs to be in Bluetooth range (roughly the same room, ~10 m).
 
-> **Status.** The packet format is decoded and verified offline: the encoder reproduces all 36 packets that were captured from the app and are known to work byte-for-byte. Transmission is implemented with raw HCI commands (the same approach as the working ESPHome bridge), but it hasn't been tested against a physical tree yet. Try `ledup send power` from the Pi first (see [Testing from the command line](#testing-from-the-command-line)).
+> **Status.** Working on a real tree: power and all five built-in modes have been tested from a Raspberry Pi 4 running Homebridge 2.5. The encoder also reproduces all 36 packets captured from the app byte-for-byte. If your tree doesn't react, try `ledup send power` from the Pi first (see [Testing from the command line](#testing-from-the-command-line)).
 
 ---
 
 ## Requirements
 
 - Raspberry Pi (3/4/5/Zero 2 W) or other Linux box with a Bluetooth adapter, running Homebridge 1.8+ or 2.x
-- Node.js 20, 22 or 24
+- Node.js 20, 22, 24 or 26
 - BlueZ (standard on Raspberry Pi OS)
 
 ## Install
@@ -50,6 +50,9 @@ Then install the plugin, using one of these:
   cd /var/lib/homebridge
   sudo -u homebridge /opt/homebridge/bin/npm install /tmp/homebridge-ledup-0.1.0.tgz
   ```
+  Run npm as whichever user owns the storage directory (check with `ls -ld /var/lib/homebridge`). If you've changed Homebridge to run as `pi`, drop the `sudo -u homebridge`; otherwise npm fails with `EACCES`.
+
+  To keep the plugin across reinstalls, put the `.tgz` somewhere permanent first (e.g. `/var/lib/homebridge/local-plugins/`) and install from there, because `package.json` records the path.
 - **Other setups:** run `npm install <tgz>` in your Homebridge storage directory (where `config.json` lives), or `sudo npm install -g <tgz>` for a global install.
 
 **3. Grant Bluetooth permissions** ([below](#bluetooth-permissions)), then restart Homebridge.
