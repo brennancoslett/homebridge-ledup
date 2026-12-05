@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
@@ -68,8 +68,9 @@ describe('TreeController', () => {
     assert.equal(controller.current.power, false);
   });
 
-  it('persists and restores state, dropping modes that no longer exist', async () => {
+  it('persists and restores state, dropping modes that no longer exist', async (t) => {
     const dir = await mkdtemp(path.join(tmpdir(), 'ledup-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
     const file = path.join(dir, 'sub', 'state.json');
     const store = new StateStore(file, silentLogger);
     const { controller } = setup(undefined, store);
