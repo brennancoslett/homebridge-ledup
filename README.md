@@ -1,0 +1,245 @@
+# homebridge-ledup
+
+Homebridge plugin for pre-lit Christmas trees controlled by the **LEDUP** iPhone app (Home Depot's Home Accents Holiday trees and similar). It sends the same Bluetooth LE broadcasts the app does, so the tree shows up in Apple Home with:
+
+- **Power**
+- **Mode switches** (they act like radio buttons): Steady Warm White, Steady Multicolor, Twinkle Warm White, Slow Fade Warm White, Slow Fade Multicolor
+- **Custom commands** for any other button in the app (other effects, brightness, timer, …), captured with the bundled `ledup learn` tool
+- An optional **TV-style accessory** that shows the modes as a picker
+
+You don't pair anything. The tree only listens for broadcasts, so the Raspberry Pi just needs to be in Bluetooth range (roughly the same room, ~10 m).
+
+> **Status.** The packet format is decoded and verified offline: the encoder reproduces all 36 packets that were captured from the app and are known to work byte-for-byte. Transmission is implemented with raw HCI commands (the same approach as the working ESPHome bridge), but it hasn't been tested against a physical tree yet. Try `ledup send power` from the Pi first (see [Testing from the command line](#testing-from-the-command-line)).
+
+---
+
+## Requirements
+
+- Raspberry Pi (3/4/5/Zero 2 W) or other Linux box with a Bluetooth adapter, running Homebridge 1.8+ or 2.x
+- Node.js 20, 22 or 24
+- BlueZ (standard on Raspberry Pi OS)
+
+## Install
+
+The plugin isn't on npm, so build a package and install it on the Pi.
+
+**1. Build the package** (on the Pi or any computer with Node.js):
+
+```bash
+git clone <this repo> homebridge-ledup
+cd homebridge-ledup
+npm install
+npm test          # optional: runs the protocol test-suite
+npm pack          # creates homebridge-ledup-0.1.0.tgz
+```
+
+**2. Install it into Homebridge on the Pi.** Copy the `.tgz` to the Pi (e.g. `scp homebridge-ledup-0.1.0.tgz pi@homebridge.local:/tmp/`), then install the native build tools once:
+
+```bash
+sudo apt install -y build-essential python3
+```
+
+Then install the plugin, using one of these:
+
+- **Homebridge UI → Terminal** (already runs as the `homebridge` user in the right folder):
+  ```bash
+  npm install /tmp/homebridge-ledup-0.1.0.tgz
+  ```
+- **SSH** on the official Homebridge Raspberry Pi image:
+  ```bash
+  cd /var/lib/homebridge
+  sudo -u homebridge /opt/homebridge/bin/npm install /tmp/homebridge-ledup-0.1.0.tgz
+  ```
+- **Other setups:** run `npm install <tgz>` in your Homebridge storage directory (where `config.json` lives), or `sudo npm install -g <tgz>` for a global install.
+
+**3. Grant Bluetooth permissions** ([below](#bluetooth-permissions)), then restart Homebridge.
+
+## Bluetooth permissions
+
+To make the tree's radio frames, the plugin has to set the advertising bytes exactly. BlueZ's normal D-Bus advertising API reorders the data and breaks them, so the plugin talks to the adapter with raw HCI commands. Linux only allows that with the `CAP_NET_RAW` capability.
+
+**Recommended:** give the Node.js binary that runs Homebridge raw-Bluetooth capability:
+
+```bash
+# Homebridge Raspberry Pi image:
+sudo setcap 'cap_net_raw,cap_net_admin+eip' "$(readlink -f /opt/homebridge/bin/node)"
+# Any other install:
+sudo setcap 'cap_net_raw,cap_net_admin+eip' "$(readlink -f "$(which node)")"
+```
+
+Redo this after every Node.js update (e.g. after `hb-service update-node`), because the new binary won't have the capability. This is the same step other Bluetooth Homebridge plugins (noble/bleno-based ones) require.
+
+**Alternative:** set `"transport": "hcitool"` and `"useSudo": true`. The plugin then runs `sudo -n hcitool cmd …` for each HCI command. This needs `hcitool` installed (part of `bluez` on Raspberry Pi OS Bookworm; it's deprecated and may be missing on newer releases) and passwordless sudo for the Homebridge user.
+
+Make sure Bluetooth is on: `bluetoothctl power on` (and `sudo rfkill unblock bluetooth` if needed).
+
+## Configuration
+
+Use the plugin's settings page in the Homebridge UI, or add this to `config.json`:
+
+```json
+{
+  "platforms": [
+    {
+      "platform": "LedupTree",
+      "name": "Christmas Tree"
+    }
+  ]
+}
+```
+
+All options:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `name` | `Christmas Tree` | Accessory name. |
+| `presentation` | `switches` | `switches`: Power plus one switch per mode, bridged. `television`: a TV-style accessory where power is Active and the modes are inputs, so the Home app shows a picker. The TV accessory is published separately: in the Home app use *Add Accessory → More options…* and enter the bridge's setup code. |
+| `hiddenModes` | `[]` | Built-in modes to hide: `steady-ww`, `steady-multi`, `twinkle-ww`, `slow-fade-ww`, `slow-fade-multi`. |
+| `customCommands` | `[]` | Extra commands, see [Adding more buttons](#adding-more-buttons-ledup-learn). |
+| `showResyncButton` | `false` | Adds a momentary **Power Toggle** switch that toggles the tree *without* changing HomeKit's power state, see [Keeping HomeKit in sync](#keeping-homekit-in-sync). |
+| `powerOnBeforeMode` | `true` | If HomeKit thinks the tree is off when you pick a mode, send Power first. |
+| `transport` | `auto` | `auto` (raw HCI socket, falling back to hcitool), `hci-socket`, `hcitool`, or `dry-run` (just logs the packets). |
+| `hciDevice` | `0` | Which adapter (`hci0`, `hci1`, …). |
+| `useSudo` | `false` | Run `hcitool` through `sudo -n`. |
+| `burstMs` | `400` | How long each command is broadcast. |
+| `advertisingIntervalMs` | `20` | Advertising interval during a burst (20 ms is the minimum allowed). Controllers that still follow the pre-Bluetooth-5 100 ms minimum (e.g. the Raspberry Pi 4) reject 20 ms; the plugin then switches to 100 ms automatically. |
+| `channel37Only` | `false` | The tree listens only on BLE channel 37. Turning this on puts the whole burst on that channel. Leave it off unless commands are being missed. |
+
+### Example with custom commands
+
+```json
+{
+  "platform": "LedupTree",
+  "name": "Christmas Tree",
+  "showResyncButton": true,
+  "customCommands": [
+    { "name": "Fast Fade Multicolor", "type": "mode", "body": "08005affffff3a0817ff12" },
+    { "name": "Brighter", "type": "button", "body": "08005affffff2b0821ff20" }
+  ]
+}
+```
+
+(These bodies are made-up examples. Capture your own with `ledup learn`.)
+
+## How it behaves in HomeKit
+
+- **Power** sends the tree's power command. That command is a *toggle*, so the plugin only sends it when the state you ask for differs from the state it believes the tree is in.
+- **Mode switches** act as a group: turning one on selects that mode and turns the others off. Turning off the active mode turns the tree off.
+- **Buttons** (custom commands with `"type": "button"`) send once, then flip back off.
+- The state survives Homebridge restarts. It's stored in `<storage>/homebridge-ledup/state.json`.
+
+### Keeping HomeKit in sync
+
+The tree can't report its state. If someone uses the physical remote or the LEDUP app, or the tree loses power, HomeKit may show the opposite of reality. To fix it, enable `showResyncButton` and tap **Power Toggle** once. It flips the real tree without changing what HomeKit shows. Alternatively, just toggle Power in HomeKit twice.
+
+Note: several people report that these trees come back in a "demo" mode after a power cut. If you run the tree from a smart plug, add an automation that selects your preferred mode a few seconds after the plug turns on.
+
+### All trees in range respond
+
+The LEDUP protocol has no per-tree address: every captured command uses the same fixed ID bytes. Every LEDUP tree within range will react to the same commands, just like with the app.
+
+## Testing from the command line
+
+The plugin ships a `ledup` CLI. On the Homebridge image it's at `/var/lib/homebridge/node_modules/.bin/ledup`. Run it with `sudo` unless you granted the capability above.
+
+```bash
+LEDUP=/var/lib/homebridge/node_modules/.bin/ledup
+
+$LEDUP list                         # built-in commands
+sudo $LEDUP send power              # toggle the tree
+sudo $LEDUP send twinkle-ww         # change mode
+sudo $LEDUP send power --verbose    # show every HCI command and its status
+$LEDUP encode steady-ww             # show the bytes that would be sent
+$LEDUP decode 02010213fff0ff6db6…   # decode a captured advertisement
+```
+
+If `send` succeeds but the tree doesn't react:
+
+1. Move the Pi closer to the tree.
+2. Try `--burst 1000` (a longer broadcast).
+3. Try `--ch37` (channel 37 only).
+
+## Adding more buttons (`ledup learn`)
+
+The built-in list covers the six commands that have been captured publicly. The LEDUP app has more (other effects, multicolor variants, brightness, timers). To add them, let the Pi listen while you press buttons in the app:
+
+```bash
+sudo /var/lib/homebridge/node_modules/.bin/ledup learn
+```
+
+1. Stand near the Pi with the LEDUP app open.
+2. Press one button at a time, a few seconds apart, and note the order you pressed them in. Each new command is printed as it's seen.
+3. Press Ctrl+C. The tool prints a ready-to-paste `customCommands` JSON snippet.
+4. Rename the entries to match the buttons and paste them into your config.
+
+Notes:
+
+- `learn` uses the raw HCI socket (exact bytes, needs root/`CAP_NET_RAW`) plus BlueZ over D-Bus (parsed data, works without root). The summary line `Saw N advertisement(s)` tells you whether scanning works at all.
+- You can also capture with another phone running a BLE scanner app such as nRF Connect: find the advertisement that appears when you press a button, copy its raw bytes, and run `ledup decode <hex>`.
+- If a captured body is printed as "non-standard layout", it's still usable. The plugin sends it as-is and only refreshes its counter.
+
+## How it works
+
+The tree's controller isn't a Bluetooth device. It's a cheap 2.4 GHz receiver (XN297/BK242x class) that listens on the frequency of BLE advertising channel 37 (2402 MHz) for its own sync word. The phone app makes an ordinary BLE advertisement whose bytes are chosen so that, after the BLE radio's mandatory channel-37 *data whitening*, the bits on air are exactly the receiver's raw frame.
+
+Advertising data (23 bytes):
+
+```
+02 01 02                 Flags AD structure
+13 ff f0 ff              Manufacturer data, company id 0xFFF0
+<16 bytes>               raw frame XOR BLE ch37 whitening (PDU offset 15)
+```
+
+Raw frame after de-whitening:
+
+```
+a2 1f 5a                 sync word
+08 00 5a ff ff ff        constant
+S                        S = X + K (mod 256), K is fixed per command
+08                       constant
+CMD                      command code
+ff                       constant
+X                        rolling counter (receiver ignores repeats)
+CRC16                    CRC-16/X-25 over the 11 body bytes, little-endian
+```
+
+| Command | CMD | K |
+| --- | --- | --- |
+| Power (toggle) | `0x10` | `0x01` |
+| Steady Warm White | `0x16` | `0x57` |
+| Steady Multicolor | `0x13` | `0xbf` |
+| Twinkle Warm White | `0x0c` | `0x07` |
+| Slow Fade Warm White | `0x19` | `0x2c` |
+| Slow Fade Multicolor | `0x14` | `0x47` |
+
+Because the whitening keystream depends on the byte position in the packet, the flags and manufacturer-data structures must come first and in exactly this order. That's why the plugin uses raw HCI commands instead of BlueZ's advertising API. On adapters where the kernel has already switched to the extended advertising command set, the plugin automatically uses the extended commands with a legacy PDU.
+
+The same receiver family (identical sync word, CRC and whitening alignment) is used by the "hxlight" lamps supported by [ha-ble-adv](https://github.com/NicoIIT/ha-ble-adv). The test suite cross-checks against one of that project's test vectors.
+
+## Troubleshooting
+
+| Log message | Fix |
+| --- | --- |
+| `no permission to open hci0` | Run the `setcap` command above, then restart Homebridge. |
+| `@abandonware/bluetooth-hci-socket is not installed or failed to build` | `sudo apt install build-essential python3`, then reinstall the plugin. Or use `"transport": "hcitool"`. |
+| `hci0 is down` | `bluetoothctl power on` / `sudo rfkill unblock bluetooth` |
+| `… failed with HCI status 0x0c (command disallowed)` | Something else on the Pi is advertising. Stop other BLE-advertising plugins or services and try again. |
+| HomeKit shows the wrong state | Use the **Power Toggle** resync button. |
+
+To see each packet and HCI command, run Homebridge in debug mode (`-D`, or enable debug in the Homebridge UI settings).
+
+## Development
+
+```bash
+npm install
+npm test        # build + unit tests (protocol, HCI encoding, controller)
+```
+
+`"transport": "dry-run"` lets you run the plugin in Homebridge without Bluetooth. Every packet is logged instead of transmitted.
+
+## Credits
+
+- Packet captures and the working ESPHome bridge: [ottoxgam/LEDUP-Christmas-Tree](https://github.com/ottoxgam/LEDUP-Christmas-Tree) (via the [Home Assistant community thread](https://community.home-assistant.io/t/led-ble-device-addition-ledup-christmas-tree/488153)).
+- Receiver-family insight (sync word, whitening alignment, CRC): the hxlight codec in [NicoIIT/ha-ble-adv](https://github.com/NicoIIT/ha-ble-adv).
+
+Not affiliated with Home Depot, Home Accents Holiday or the LEDUP app.

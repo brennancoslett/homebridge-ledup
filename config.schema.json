@@ -1,0 +1,149 @@
+{
+  "pluginAlias": "LedupTree",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Controls pre-lit Christmas trees that use the **LEDUP** app (Home Accents Holiday / Home Depot) by broadcasting the same Bluetooth LE packets the app does. The tree is receive-only, so HomeKit state is optimistic. See the README for permissions setup on the Raspberry Pi.",
+  "footerDisplay": "Need more buttons (other effects, brightness, timer)? Run `ledup learn` on the Pi and press them in the LEDUP app, then paste the output into Custom Commands.",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Accessory Name",
+        "type": "string",
+        "default": "Christmas Tree",
+        "required": true
+      },
+      "presentation": {
+        "title": "Show In Home App As",
+        "type": "string",
+        "default": "switches",
+        "oneOf": [
+          { "title": "Switches (Power + one switch per mode)", "enum": ["switches"] },
+          { "title": "TV-style accessory with a mode picker (added separately)", "enum": ["television"] }
+        ]
+      },
+      "hiddenModes": {
+        "title": "Hide Built-in Modes",
+        "type": "array",
+        "uniqueItems": true,
+        "items": {
+          "type": "string",
+          "oneOf": [
+            { "title": "Steady Warm White", "enum": ["steady-ww"] },
+            { "title": "Steady Multicolor", "enum": ["steady-multi"] },
+            { "title": "Twinkle Warm White", "enum": ["twinkle-ww"] },
+            { "title": "Slow Fade Warm White", "enum": ["slow-fade-ww"] },
+            { "title": "Slow Fade Multicolor", "enum": ["slow-fade-multi"] }
+          ]
+        }
+      },
+      "showResyncButton": {
+        "title": "Add a \"Power Toggle\" button for resyncing",
+        "description": "A momentary switch that toggles the tree without changing HomeKit's power state. Use it if the tree was switched with the remote/app and HomeKit now shows the opposite state.",
+        "type": "boolean",
+        "default": false
+      },
+      "powerOnBeforeMode": {
+        "title": "Turn the tree on before selecting a mode",
+        "description": "When HomeKit thinks the tree is off and you pick a mode, send Power first.",
+        "type": "boolean",
+        "default": true
+      },
+      "customCommands": {
+        "title": "Custom Commands",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": { "title": "Name", "type": "string", "required": true },
+            "type": {
+              "title": "Type",
+              "type": "string",
+              "default": "mode",
+              "oneOf": [
+                { "title": "Mode (exclusive switch)", "enum": ["mode"] },
+                { "title": "Button (momentary)", "enum": ["button"] }
+              ]
+            },
+            "body": {
+              "title": "Body (hex from `ledup learn`)",
+              "type": "string",
+              "pattern": "^\\s*([0-9a-fA-F]{2}\\s*){11}$",
+              "placeholder": "08005affffff4f0810ff4e"
+            },
+            "cmd": { "title": "…or Command Code (0-255)", "type": "integer", "minimum": 0, "maximum": 255 },
+            "key": { "title": "…and Key K (0-255)", "type": "integer", "minimum": 0, "maximum": 255 }
+          }
+        }
+      },
+      "transport": {
+        "title": "Bluetooth Method",
+        "type": "string",
+        "default": "auto",
+        "oneOf": [
+          { "title": "Auto (raw HCI socket, fall back to hcitool)", "enum": ["auto"] },
+          { "title": "Raw HCI socket (needs CAP_NET_RAW on node)", "enum": ["hci-socket"] },
+          { "title": "hcitool (needs root or sudo)", "enum": ["hcitool"] },
+          { "title": "Dry run (log packets, don't transmit)", "enum": ["dry-run"] }
+        ]
+      },
+      "hciDevice": {
+        "title": "Bluetooth Adapter Number (hciN)",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0
+      },
+      "useSudo": {
+        "title": "Run hcitool through sudo -n",
+        "type": "boolean",
+        "default": false
+      },
+      "burstMs": {
+        "title": "Broadcast Duration per Command (ms)",
+        "type": "integer",
+        "default": 400,
+        "minimum": 100,
+        "maximum": 3000
+      },
+      "advertisingIntervalMs": {
+        "title": "Advertising Interval (ms)",
+        "type": "integer",
+        "default": 20,
+        "minimum": 20,
+        "maximum": 200
+      },
+      "channel37Only": {
+        "title": "Advertise on channel 37 only",
+        "description": "The tree only listens on channel 37. Restricting to it makes each burst more effective, but some adapters may not like it.",
+        "type": "boolean",
+        "default": false
+      }
+    }
+  },
+  "layout": [
+    "name",
+    "presentation",
+    {
+      "type": "fieldset",
+      "title": "Modes & Buttons",
+      "expandable": true,
+      "items": [
+        "hiddenModes",
+        "powerOnBeforeMode",
+        "showResyncButton",
+        {
+          "key": "customCommands",
+          "type": "array",
+          "buttonText": "Add Command",
+          "items": ["customCommands[].name", "customCommands[].type", "customCommands[].body", "customCommands[].cmd", "customCommands[].key"]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Bluetooth",
+      "expandable": true,
+      "items": ["transport", "hciDevice", "useSudo", "burstMs", "advertisingIntervalMs", "channel37Only"]
+    }
+  ]
+}

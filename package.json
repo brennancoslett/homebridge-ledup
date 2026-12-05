@@ -1,0 +1,50 @@
+{
+  "name": "homebridge-ledup",
+  "displayName": "LEDUP Christmas Tree",
+  "version": "0.1.0",
+  "description": "Homebridge plugin for pre-lit Christmas trees controlled by the LEDUP app (Home Accents Holiday / Home Depot), using the tree's Bluetooth LE advertising protocol.",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "dist/src/index.js",
+  "bin": {
+    "ledup": "dist/src/cli.js"
+  },
+  "files": [
+    "dist",
+    "!dist/test",
+    "config.schema.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "homebridge-plugin",
+    "homebridge",
+    "ledup",
+    "christmas-tree",
+    "home-accents-holiday",
+    "bluetooth",
+    "ble"
+  ],
+  "engines": {
+    "homebridge": "^1.8.0 || ^2.0.0",
+    "node": "^20.18.0 || ^22.10.0 || ^24.0.0"
+  },
+  "scripts": {
+    "build": "rimraf ./dist && tsc",
+    "prepare": "npm run build",
+    "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "lint": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dbus-next": "^0.10.2"
+  },
+  "optionalDependencies": {
+    "@abandonware/bluetooth-hci-socket": "^0.5.3-12"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "homebridge": "^1.11.4",
+    "rimraf": "^6.0.1",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,89 @@
+import { strict as assert } from 'node:assert';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { describe, it } from 'node:test';
+import { resolveCommands } from '../src/commands';
+import { Sender, StateStore, TreeController } from '../src/controller';
+import { CommandTemplate } from '../src/protocol';
+import { silentLogger } from '../src/transport';
+
+function setup(opts = { powerOnBeforeMode: true }, store: StateStore | null = null) {
+  const commands = resolveCommands([{ name: 'Brighter', type: 'button', cmd: 0x30, key: 1 }], []);
+  const sent: string[] = [];
+  const sender: Sender = {
+    async send(_t: CommandTemplate, label?: string) {
+      sent.push(label ?? '?');
+    },
+  };
+  const controller = new TreeController(commands, sender, store, silentLogger, opts);
+  return { controller, sent };
+}
+
+describe('TreeController', () => {
+  it('only toggles power when the requested state differs', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.setPower(false);
+    assert.deepEqual(sent, []);
+    await controller.setPower(true);
+    await controller.setPower(true);
+    await controller.setPower(false);
+    assert.deepEqual(sent, ['Power', 'Power']);
+  });
+
+  it('turns the tree on before selecting a mode', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.selectMode('twinkle-ww');
+    assert.deepEqual(sent, ['Power', 'Twinkle Warm White']);
+    assert.deepEqual(controller.current, { power: true, mode: 'twinkle-ww' });
+    assert.ok(controller.isModeActive('twinkle-ww'));
+    await controller.selectMode('steady-ww');
+    assert.deepEqual(sent.slice(2), ['Steady Warm White']);
+  });
+
+  it('can skip the power toggle before a mode', async () => {
+    const { controller, sent } = setup({ powerOnBeforeMode: false });
+    await controller.init();
+    await controller.selectMode('steady-multi');
+    assert.deepEqual(sent, ['Steady Multicolor']);
+    assert.equal(controller.current.power, true);
+  });
+
+  it('resync toggles without changing state; buttons send without state change', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.resyncToggle();
+    await controller.press(controller.commands.buttons[0].id);
+    assert.deepEqual(sent, ['Power', 'Brighter']);
+    assert.deepEqual(controller.current, { power: false, mode: null });
+  });
+
+  it('does not update state when sending fails', async () => {
+    const commands = resolveCommands([], []);
+    const controller = new TreeController(commands, { send: async () => Promise.reject(new Error('radio')) }, null, silentLogger);
+    await controller.init();
+    await assert.rejects(controller.setPower(true), /radio/);
+    assert.equal(controller.current.power, false);
+  });
+
+  it('persists and restores state, dropping modes that no longer exist', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'ledup-'));
+    const file = path.join(dir, 'sub', 'state.json');
+    const store = new StateStore(file, silentLogger);
+    const { controller } = setup(undefined, store);
+    await controller.init();
+    await controller.selectMode('slow-fade-multi');
+    assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), { power: true, mode: 'slow-fade-multi' });
+
+    const restored = setup(undefined, store).controller;
+    await restored.init();
+    assert.deepEqual(restored.current, { power: true, mode: 'slow-fade-multi' });
+
+    const commands = resolveCommands([], ['slow-fade-multi']);
+    const pruned = new TreeController(commands, { send: async () => undefined }, store, silentLogger);
+    await pruned.init();
+    assert.deepEqual(pruned.current, { power: true, mode: null });
+  });
+});
