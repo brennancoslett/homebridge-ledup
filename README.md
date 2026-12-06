@@ -109,6 +109,7 @@ All options:
 | `showResyncButton` | `false` | Adds a momentary **Power Toggle** switch that toggles the tree *without* changing HomeKit's power state, see [Keeping HomeKit in sync](#keeping-homekit-in-sync). |
 | `statelessPower` | `true` | Make on/off independent of the tree's real state. **On** sends the current mode (any mode command turns the tree on); **Off** sends the mode and then Power. A missed or doubled command can't leave the tree stuck on. Side effect: turning off a tree that's already off makes it flash on for about a second. Set `false` to use plain Power toggles. |
 | `verifyCommand` | none | Shell command to check the real tree after each on/off/mode change, see [Verifying with a camera](#verifying-with-a-camera-or-anything-else). |
+| `fastOff` | `true` | With `verifyCommand`: when the tree is believed on, Off sends only Power, so it goes dark immediately. If the belief was wrong, the check catches it and runs the full off sequence. |
 | `verifyDelayMs` | `4000` | Wait this long after a command before verifying. |
 | `verifyRetries` | `1` | How many times to re-send after a mismatch. |
 | `verifyTimeoutMs` | `30000` | Give up on a verify command that runs longer than this. |

@@ -2,7 +2,9 @@
 
 ## 1.1.0
 
-- Faster Off: the mode command sent before Power is now a short broadcast (`leadBurstMs`, default 300 ms), so the tree goes dark about 0.5 s after the tap instead of 1.5 s.
+- Instant Off with a verify command (`fastOff`, default on): when the tree is believed on, Off sends only Power, so the broadcast starts ~30 ms after the tap (was ~1.5 s). If the tree was actually off, the check catches it and runs the full off sequence.
+- Without a verify command, Off's leading mode command is a short broadcast (`leadBurstMs`, default 300 ms): ~0.5 s instead of ~1.5 s.
+- The Home app no longer waits for the broadcast to finish: state updates immediately and is rolled back if sending fails.
 - A burst of taps goes straight to the last one: requests replaced by a newer tap before they start are skipped, so the tree doesn't flicker through every state.
 - Verification runs once, for the final state, after a burst of taps; a check or correction for a replaced request is dropped.
 - `publishExternally: false` keeps the TV-style accessory on the bridge instead of a separately paired accessory.

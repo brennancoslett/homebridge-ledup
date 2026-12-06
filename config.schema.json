@@ -105,6 +105,12 @@
         "type": "string",
         "placeholder": "/path/to/check-tree --expect {state}"
       },
+      "fastOff": {
+        "title": "Instant off",
+        "description": "With a verify command: when the tree is believed on, Off sends only Power so it goes dark at once. If the tree was actually off, the check sees it and corrects it.",
+        "type": "boolean",
+        "default": true
+      },
       "verifyDelayMs": {
         "title": "Verify Delay (ms)",
         "description": "Wait this long after a command before running the verify command.",
@@ -284,6 +290,7 @@
       "expandable": true,
       "items": [
         "verifyCommand",
+        "fastOff",
         "verifyDelayMs",
         "verifyRetries",
         "verifyTimeoutMs"

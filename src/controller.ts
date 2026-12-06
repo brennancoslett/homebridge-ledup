@@ -80,6 +80,12 @@ export interface ControllerOptions {
    * a miss.
    */
   leadBurstMs?: number;
+  /**
+   * With a verifier: when we believe the tree is on, Off sends only Power
+   * (instant) and leaves the full sequence for the verifier to use if the
+   * belief was wrong. Default true.
+   */
+  fastOff?: boolean;
   /** Optional check of the real tree after each power/mode change. */
   verifier?: Verifier;
   /** Wait this long after a command before verifying. */
@@ -163,9 +169,8 @@ export class TreeController extends EventEmitter {
       }
       const mode = this.options.statelessPower ? this.currentOrDefaultMode() : undefined;
       if (mode) {
-        // Always send, even if we believe the tree is already in that state:
-        // the sequence is safe to repeat and corrects a tree that drifted.
-        this.log.info(on ? `turning tree on: ${mode.name}` : `turning tree off (last mode: ${mode.name})`);
+        // On: a mode command turns the tree on from either state.
+        // Off: the mode first (now definitely on), then Power (now off).
         const sequence = async () => {
           if (on) {
             await this.send(mode);
@@ -174,8 +179,12 @@ export class TreeController extends EventEmitter {
           await this.send(mode, { burstMs: this.options.leadBurstMs ?? DEFAULT_LEAD_BURST_MS });
           await this.send(this.commands.power);
         };
-        await sequence();
-        await this.commit({ power: on, mode: mode.id });
+        // Fast off: if we believe the tree is on and a verifier is watching,
+        // send only Power so the tree goes dark at once. If the belief was
+        // wrong, the check sees it and the full sequence corrects it.
+        const fast = !on && this.state.power && !!this.options.verifier && this.options.fastOff !== false;
+        this.log.info(on ? `turning tree on: ${mode.name}` : `turning tree off (last mode: ${mode.name})`);
+        await this.optimistic({ power: on, mode: mode.id }, () => (fast ? this.send(this.commands.power) : sequence()));
         this.scheduleVerify(gen, sequence);
         return;
       }
@@ -184,8 +193,7 @@ export class TreeController extends EventEmitter {
         return;
       }
       this.log.info(`turning tree ${on ? 'on' : 'off'}`);
-      await this.send(this.commands.power);
-      await this.commit({ power: on });
+      await this.optimistic({ power: on }, () => this.send(this.commands.power));
       this.scheduleVerify(gen);
     });
   }
@@ -200,16 +208,31 @@ export class TreeController extends EventEmitter {
       if (!mode) {
         throw new Error(`unknown mode "${id}"`);
       }
-      if (!this.options.statelessPower && !this.state.power && this.options.powerOnBeforeMode) {
-        this.log.info('tree is off; turning it on first');
-        await this.send(this.commands.power);
-        await this.commit({ power: true });
-      }
-      this.log.info(`mode: ${mode.name}`);
-      await this.send(mode);
-      await this.commit({ power: true, mode: id });
+      const powerFirst = !this.options.statelessPower && !this.state.power && this.options.powerOnBeforeMode;
+      this.log.info(powerFirst ? `tree is off; turning it on first, then mode: ${mode.name}` : `mode: ${mode.name}`);
+      await this.optimistic({ power: true, mode: id }, async () => {
+        if (powerFirst) {
+          await this.send(this.commands.power);
+        }
+        await this.send(mode);
+      });
       this.scheduleVerify(gen, () => this.send(mode));
     });
+  }
+
+  /**
+   * Show the new state right away (HomeKit reflects it as soon as the request
+   * is accepted), then send; if sending fails, put the old state back.
+   */
+  private async optimistic(patch: Partial<TreeState>, send: () => Promise<void>): Promise<void> {
+    const before = { ...this.state };
+    await this.commit(patch);
+    try {
+      await send();
+    } catch (e) {
+      await this.commit(before);
+      throw e;
+    }
   }
 
   /**

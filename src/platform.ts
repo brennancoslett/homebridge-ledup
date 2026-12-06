@@ -56,6 +56,7 @@ export class LedupPlatform implements DynamicPlatformPlugin {
         ? new CommandVerifier(verifyCommand, this.log, clamp(this.config.verifyTimeoutMs ?? 30000, 1000, 120000))
         : undefined,
       leadBurstMs: clamp(this.config.leadBurstMs ?? 300, 100, 3000),
+      fastOff: this.config.fastOff !== false,
       verifyDelayMs: clamp(this.config.verifyDelayMs ?? 4000, 0, 60000),
       verifyRetries: clamp(this.config.verifyRetries ?? 1, 0, 5),
     });

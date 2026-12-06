@@ -24,6 +24,8 @@ export interface LedupPlatformConfig extends PlatformConfig {
 
   /** Shell command run after each power/mode change; {state} is on/off. Exit 0 = matches, 1 = doesn't. */
   verifyCommand?: string;
+  /** With verifyCommand: Off sends only Power when the tree is believed on (default true). */
+  fastOff?: boolean;
   verifyDelayMs?: number;
   verifyRetries?: number;
   verifyTimeoutMs?: number;

@@ -30,6 +30,15 @@ abstract class TreeAccessoryBase {
     this.usedServices.add(info);
   }
 
+  /**
+   * Run a command without making HomeKit wait for the broadcast to finish, so
+   * the Home app responds instantly. A failure is logged; the controller
+   * restores the previous state, which flips the tile back.
+   */
+  protected inBackground(action: Promise<void>): void {
+    action.catch((e: unknown) => this.log.error(`command failed: ${(e as Error).message}`));
+  }
+
   protected commFailure(e: unknown): Error {
     this.log.error(`command failed: ${(e as Error).message}`);
     return new this.hap.HapStatusError(this.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
@@ -106,12 +115,8 @@ export class SwitchTreeAccessory extends TreeAccessoryBase {
     this.power
       .getCharacteristic(Characteristic.On)
       .onGet(() => this.controller.current.power)
-      .onSet(async (value: CharacteristicValue) => {
-        try {
-          await this.controller.setPower(Boolean(value));
-        } catch (e) {
-          throw this.commFailure(e);
-        }
+      .onSet((value: CharacteristicValue) => {
+        this.inBackground(this.controller.setPower(Boolean(value)));
       });
 
     for (const mode of this.controller.commands.modes) {
@@ -130,17 +135,14 @@ export class SwitchTreeAccessory extends TreeAccessoryBase {
     service
       .getCharacteristic(Characteristic.On)
       .onGet(() => this.controller.isModeActive(mode.id))
-      .onSet(async (value: CharacteristicValue) => {
-        try {
-          if (value) {
-            await this.controller.selectMode(mode.id);
-          } else if (this.controller.isModeActive(mode.id)) {
-            // Turning off the active mode turns the tree off.
-            await this.controller.setPower(false);
-          }
-        } catch (e) {
+      .onSet((value: CharacteristicValue) => {
+        if (value) {
+          this.inBackground(this.controller.selectMode(mode.id));
+        } else if (this.controller.isModeActive(mode.id)) {
+          // Turning off the active mode turns the tree off.
+          this.inBackground(this.controller.setPower(false));
+        } else {
           setTimeout(() => this.refresh(), 0);
-          throw this.commFailure(e);
         }
       });
   }
@@ -175,26 +177,17 @@ export class TelevisionTreeAccessory extends TreeAccessoryBase {
     this.tv
       .getCharacteristic(Characteristic.Active)
       .onGet(() => (this.controller.current.power ? Characteristic.Active.ACTIVE : Characteristic.Active.INACTIVE))
-      .onSet(async (value: CharacteristicValue) => {
-        try {
-          await this.controller.setPower(value === Characteristic.Active.ACTIVE);
-        } catch (e) {
-          throw this.commFailure(e);
-        }
+      .onSet((value: CharacteristicValue) => {
+        this.inBackground(this.controller.setPower(value === Characteristic.Active.ACTIVE));
       });
 
     this.tv
       .getCharacteristic(Characteristic.ActiveIdentifier)
       .onGet(() => this.activeIdentifier())
-      .onSet(async (value: CharacteristicValue) => {
+      .onSet((value: CharacteristicValue) => {
         const mode = modes[Number(value) - 1];
-        if (!mode) {
-          return;
-        }
-        try {
-          await this.controller.selectMode(mode.id);
-        } catch (e) {
-          throw this.commFailure(e);
+        if (mode) {
+          this.inBackground(this.controller.selectMode(mode.id));
         }
       });
 

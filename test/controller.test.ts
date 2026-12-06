@@ -189,7 +189,9 @@ describe('TreeController verification', () => {
     results.push('mismatch', 'match');
     await controller.setPower(false);
     await controller.settled();
-    assert.deepEqual(sent, ['Twinkle Warm White', 'Power', 'Twinkle Warm White', 'Power']);
+    // Fast off (believed on, verifier present): only Power; the correction
+    // uses the full sequence.
+    assert.deepEqual(sent, ['Power', 'Twinkle Warm White', 'Power']);
     assert.equal(checks.length, 2);
     assert.deepEqual(controller.current, { power: false, mode: 'twinkle-ww' });
   });
@@ -275,7 +277,7 @@ describe('TreeController verification with rapid commands', () => {
       checks.map((c) => c.power),
       [true, false],
     );
-    assert.deepEqual(sent, ['Steady Warm White', 'Steady Warm White', 'Power'], 'no correction for the stale "on" check');
+    assert.deepEqual(sent, ['Steady Warm White', 'Power'], 'no correction for the stale "on" check');
   });
 
   it('drops a mismatch result that arrives after a newer tap, without correcting', async () => {
@@ -308,7 +310,7 @@ describe('TreeController verification with rapid commands', () => {
     await off;
     await c.settled();
     await wait(10);
-    assert.deepEqual(sent, ['Steady Warm White', 'Steady Warm White', 'Power'], 'no correction for the stale "on" check');
+    assert.deepEqual(sent, ['Steady Warm White', 'Power'], 'no correction for the stale "on" check');
     assert.deepEqual(checks, [true, false]);
   });
 
@@ -360,5 +362,61 @@ describe('TreeController verification with rapid commands', () => {
       ['Power', undefined],
       ['Steady Warm White', undefined],
     ]);
+  });
+});
+
+describe('TreeController fast off and optimistic state', () => {
+  const match: Verifier = { verify: async () => 'match' };
+
+  it('sends only Power for Off when believed on and a verifier is set', async () => {
+    const { controller, sent } = setup({ verifier: match, verifyDelayMs: 1 });
+    await controller.init();
+    await controller.setPower(true);
+    await controller.setPower(false);
+    await controller.settled();
+    assert.deepEqual(sent, ['Steady Warm White', 'Power']);
+  });
+
+  it('uses the full sequence when the tree is believed off, or fastOff is disabled', async () => {
+    const a = setup({ verifier: match, verifyDelayMs: 1 });
+    await a.controller.init();
+    await a.controller.setPower(false);
+    await a.controller.settled();
+    assert.deepEqual(a.sent, ['Steady Warm White', 'Power']);
+
+    const b = setup({ verifier: match, verifyDelayMs: 1, fastOff: false });
+    await b.controller.init();
+    await b.controller.setPower(true);
+    await b.controller.setPower(false);
+    await b.controller.settled();
+    assert.deepEqual(b.sent, ['Steady Warm White', 'Steady Warm White', 'Power']);
+  });
+
+  it('never takes the fast path without a verifier', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.setPower(true);
+    await controller.setPower(false);
+    assert.deepEqual(sent, ['Steady Warm White', 'Steady Warm White', 'Power']);
+  });
+
+  it('shows the new state while the command is still sending', async () => {
+    const { controller } = setup({}, null, 20);
+    await controller.init();
+    const pending = controller.selectMode('twinkle-ww');
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(controller.current, { power: true, mode: 'twinkle-ww' });
+    await pending;
+  });
+
+  it('restores the previous state if sending fails', async () => {
+    const commands = resolveCommands([], []);
+    const changes: TreeState[] = [];
+    const c = new TreeController(commands, { send: async () => Promise.reject(new Error('radio')) }, null, silentLogger);
+    c.on('change', (st: TreeState) => changes.push({ ...st }));
+    await c.init();
+    await assert.rejects(c.selectMode('twinkle-ww'), /radio/);
+    assert.deepEqual(c.current, { power: false, mode: null });
+    assert.deepEqual(changes.at(-1), { power: false, mode: null });
   });
 });
