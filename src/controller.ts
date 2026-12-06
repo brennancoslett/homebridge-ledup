@@ -16,6 +16,14 @@ export interface Sender {
   send(template: CommandTemplate, label?: string): Promise<void>;
 }
 
+/** Result of checking the real tree against the state we just set. */
+export type VerifyResult = 'match' | 'mismatch' | 'unknown';
+
+/** Checks whether the real tree is in `expected` (e.g. by looking at it through a camera). */
+export interface Verifier {
+  verify(expected: TreeState): Promise<VerifyResult>;
+}
+
 /** Persists TreeState as JSON. */
 export class StateStore {
   constructor(
@@ -60,9 +68,17 @@ export interface ControllerOptions {
   statelessPower: boolean;
   /** Toggle mode only: send Power before a mode if we believe the tree is off. */
   powerOnBeforeMode: boolean;
+  /** Optional check of the real tree after each power/mode change. */
+  verifier?: Verifier;
+  /** Wait this long after a command before verifying. */
+  verifyDelayMs?: number;
+  /** How many times to correct a mismatch before giving up. */
+  verifyRetries?: number;
 }
 
 export const DEFAULT_CONTROLLER_OPTIONS: ControllerOptions = { statelessPower: true, powerOnBeforeMode: true };
+export const DEFAULT_VERIFY_DELAY_MS = 4000;
+export const DEFAULT_VERIFY_RETRIES = 1;
 
 /**
  * Owns the believed tree state and turns HomeKit intents into commands. The
@@ -73,6 +89,9 @@ export class TreeController extends EventEmitter {
   private state: TreeState = { power: false, mode: null };
   /** Serialises operations so overlapping HomeKit writes can't race on `state`. */
   private queue: Promise<unknown> = Promise.resolve();
+  /** Bumped on every power/mode change; a pending verification for an older one is dropped. */
+  private generation = 0;
+  private verification: Promise<void> = Promise.resolve();
 
   constructor(
     readonly commands: CommandSet,
@@ -130,13 +149,15 @@ export class TreeController extends EventEmitter {
         // Always send, even if we believe the tree is already in that state:
         // the sequence is safe to repeat and corrects a tree that drifted.
         this.log.info(`turning tree ${on ? 'on' : 'off'}`);
-        await this.send(mode);
-        if (on) {
-          await this.commit({ power: true, mode: mode.id });
-          return;
-        }
-        await this.send(this.commands.power);
-        await this.commit({ power: false, mode: mode.id });
+        const sequence = async () => {
+          await this.send(mode);
+          if (!on) {
+            await this.send(this.commands.power);
+          }
+        };
+        await sequence();
+        await this.commit({ power: on, mode: mode.id });
+        this.scheduleVerify(sequence);
         return;
       }
       if (on === this.state.power) {
@@ -146,6 +167,7 @@ export class TreeController extends EventEmitter {
       this.log.info(`turning tree ${on ? 'on' : 'off'}`);
       await this.send(this.commands.power);
       await this.commit({ power: on });
+      this.scheduleVerify();
     });
   }
 
@@ -163,7 +185,74 @@ export class TreeController extends EventEmitter {
       this.log.info(`mode: ${mode.name}`);
       await this.send(mode);
       await this.commit({ power: true, mode: id });
+      this.scheduleVerify(() => this.send(mode));
     });
+  }
+
+  /** Resolves once any pending verification (and its corrections) has finished. */
+  settled(): Promise<void> {
+    return this.verification;
+  }
+
+  /**
+   * After a power/mode change, check the real tree and correct it on a
+   * mismatch. `resend` repeats a sequence that is safe to repeat (stateless
+   * power); without it a mismatch can only mean the power toggle was missed,
+   * so one Power toggle brings the tree back in line.
+   */
+  private scheduleVerify(resend?: () => Promise<void>): void {
+    const verifier = this.options.verifier;
+    const gen = ++this.generation;
+    if (!verifier) {
+      return;
+    }
+    const delay = this.options.verifyDelayMs ?? DEFAULT_VERIFY_DELAY_MS;
+    const retries = this.options.verifyRetries ?? DEFAULT_VERIFY_RETRIES;
+    const sleep = () => new Promise((r) => setTimeout(r, delay));
+    this.verification = (async () => {
+      for (let attempt = 0; ; attempt++) {
+        await sleep();
+        if (gen !== this.generation) {
+          return;
+        }
+        const expected = { ...this.state };
+        const want = expected.power ? 'on' : 'off';
+        let result: VerifyResult;
+        try {
+          result = await verifier.verify(expected);
+        } catch (e) {
+          this.log.warn(`verify: check failed (${(e as Error).message})`);
+          return;
+        }
+        if (gen !== this.generation) {
+          return;
+        }
+        if (result === 'match') {
+          this.log.info(`verify: tree is ${want}${attempt ? ` after ${attempt} correction${attempt > 1 ? 's' : ''}` : ''}`);
+          return;
+        }
+        if (result === 'unknown') {
+          this.log.warn(`verify: couldn't tell whether the tree is ${want}`);
+          return;
+        }
+        if (attempt >= retries) {
+          this.log.error(`verify: tree still isn't ${want} after ${retries} correction${retries === 1 ? '' : 's'}; giving up`);
+          return;
+        }
+        this.log.warn(`verify: tree isn't ${want}; re-sending`);
+        try {
+          await this.exclusive(async () => {
+            if (gen !== this.generation) {
+              return;
+            }
+            await (resend ? resend() : this.send(this.commands.power));
+          });
+        } catch (e) {
+          this.log.error(`verify: correction failed (${(e as Error).message})`);
+          return;
+        }
+      }
+    })();
   }
 
   press(id: string): Promise<void> {

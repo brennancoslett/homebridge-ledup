@@ -4,7 +4,16 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { resolveCommands } from '../src/commands';
-import { ControllerOptions, DEFAULT_CONTROLLER_OPTIONS, Sender, StateStore, TreeController } from '../src/controller';
+import {
+  ControllerOptions,
+  DEFAULT_CONTROLLER_OPTIONS,
+  Sender,
+  StateStore,
+  TreeController,
+  TreeState,
+  Verifier,
+  VerifyResult,
+} from '../src/controller';
 import { CommandTemplate } from '../src/protocol';
 import { silentLogger } from '../src/transport';
 
@@ -145,5 +154,77 @@ describe('TreeController (toggle power)', () => {
     const pruned = new TreeController(commands, { send: async () => undefined }, store, silentLogger);
     await pruned.init();
     assert.deepEqual(pruned.current, { power: true, mode: null });
+  });
+});
+
+describe('TreeController verification', () => {
+  function verifying(results: VerifyResult[], opts: Partial<ControllerOptions> = {}) {
+    const checks: TreeState[] = [];
+    const verifier: Verifier = {
+      async verify(expected) {
+        checks.push({ ...expected });
+        return results.shift() ?? 'match';
+      },
+    };
+    const env = setup({ verifier, verifyDelayMs: 1, ...opts });
+    return { ...env, checks, results };
+  }
+
+  it('checks the expected state after a command and does nothing more on a match', async () => {
+    const { controller, sent, checks } = verifying(['match']);
+    await controller.init();
+    await controller.setPower(true);
+    await controller.settled();
+    assert.deepEqual(checks, [{ power: true, mode: 'steady-ww' }]);
+    assert.deepEqual(sent, ['Steady Warm White']);
+  });
+
+  it('re-sends the off sequence on a mismatch, then checks again', async () => {
+    const { controller, sent, checks, results } = verifying([]);
+    await controller.init();
+    await controller.selectMode('twinkle-ww');
+    await controller.settled();
+    sent.length = 0;
+    checks.length = 0;
+    results.push('mismatch', 'match');
+    await controller.setPower(false);
+    await controller.settled();
+    assert.deepEqual(sent, ['Twinkle Warm White', 'Power', 'Twinkle Warm White', 'Power']);
+    assert.equal(checks.length, 2);
+    assert.deepEqual(controller.current, { power: false, mode: 'twinkle-ww' });
+  });
+
+  it('gives up after verifyRetries corrections', async () => {
+    const { controller, sent } = verifying(['mismatch', 'mismatch', 'mismatch'], { verifyRetries: 2 });
+    await controller.init();
+    await controller.setPower(true);
+    await controller.settled();
+    assert.deepEqual(sent, ['Steady Warm White', 'Steady Warm White', 'Steady Warm White']);
+  });
+
+  it('does not correct when the check cannot tell', async () => {
+    const { controller, sent } = verifying(['unknown']);
+    await controller.init();
+    await controller.setPower(true);
+    await controller.settled();
+    assert.deepEqual(sent, ['Steady Warm White']);
+  });
+
+  it('sends a single Power toggle to correct a mismatch in toggle mode', async () => {
+    const { controller, sent } = verifying(['mismatch', 'match'], { statelessPower: false });
+    await controller.init();
+    await controller.setPower(true);
+    await controller.settled();
+    assert.deepEqual(sent, ['Power', 'Power']);
+  });
+
+  it('drops a pending check when a newer command arrives', async () => {
+    const { controller, checks } = verifying([], { verifyDelayMs: 20 });
+    await controller.init();
+    await controller.setPower(true);
+    await controller.selectMode('slow-fade-ww');
+    await controller.settled();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.deepEqual(checks, [{ power: true, mode: 'slow-fade-ww' }]);
   });
 });

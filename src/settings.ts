@@ -20,6 +20,12 @@ export interface LedupPlatformConfig extends PlatformConfig {
   /** Only when statelessPower is false: send Power before a mode if HomeKit thinks the tree is off. */
   powerOnBeforeMode?: boolean;
 
+  /** Shell command run after each power/mode change; {state} is on/off. Exit 0 = matches, 1 = doesn't. */
+  verifyCommand?: string;
+  verifyDelayMs?: number;
+  verifyRetries?: number;
+  verifyTimeoutMs?: number;
+
   transport?: TransportName;
   hciDevice?: number;
   useSudo?: boolean;

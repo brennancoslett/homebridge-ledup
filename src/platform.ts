@@ -6,6 +6,7 @@ import { StateStore, TreeController } from './controller';
 import { LedupPlatformConfig, PLATFORM_NAME, PLUGIN_NAME } from './settings';
 import { DEFAULT_TRANSMITTER_OPTIONS, Transmitter } from './transmitter';
 import { openTransport } from './transport';
+import { CommandVerifier } from './verify';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const VERSION: string = require('../../package.json').version;
@@ -47,10 +48,19 @@ export class LedupPlatform implements DynamicPlatformPlugin {
     );
 
     const store = new StateStore(path.join(api.user.storagePath(), 'homebridge-ledup', 'state.json'), this.log);
+    const verifyCommand = (this.config.verifyCommand ?? '').trim();
     this.controller = new TreeController(commands, this.transmitter, store, this.log, {
       statelessPower: this.config.statelessPower !== false,
       powerOnBeforeMode: this.config.powerOnBeforeMode !== false,
+      verifier: verifyCommand
+        ? new CommandVerifier(verifyCommand, this.log, clamp(this.config.verifyTimeoutMs ?? 30000, 1000, 120000))
+        : undefined,
+      verifyDelayMs: clamp(this.config.verifyDelayMs ?? 4000, 0, 60000),
+      verifyRetries: clamp(this.config.verifyRetries ?? 1, 0, 5),
     });
+    if (verifyCommand) {
+      this.log.info(`verifying each command with: ${verifyCommand}`);
+    }
 
     api.on('didFinishLaunching', () => {
       this.launch().catch((e) => this.log.error(`startup failed: ${(e as Error).stack ?? e}`));

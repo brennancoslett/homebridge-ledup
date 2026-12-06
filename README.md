@@ -107,6 +107,10 @@ All options:
 | `customCommands` | `[]` | Extra commands, see [Adding more buttons](#adding-more-buttons-ledup-learn). |
 | `showResyncButton` | `false` | Adds a momentary **Power Toggle** switch that toggles the tree *without* changing HomeKit's power state, see [Keeping HomeKit in sync](#keeping-homekit-in-sync). |
 | `statelessPower` | `true` | Make on/off independent of the tree's real state. **On** sends the current mode (any mode command turns the tree on); **Off** sends the mode and then Power. A missed or doubled command can't leave the tree stuck on. Side effect: turning off a tree that's already off makes it flash on for about a second. Set `false` to use plain Power toggles. |
+| `verifyCommand` | none | Shell command to check the real tree after each on/off/mode change, see [Verifying with a camera](#verifying-with-a-camera-or-anything-else). |
+| `verifyDelayMs` | `4000` | Wait this long after a command before verifying. |
+| `verifyRetries` | `1` | How many times to re-send after a mismatch. |
+| `verifyTimeoutMs` | `30000` | Give up on a verify command that runs longer than this. |
 | `powerOnBeforeMode` | `true` | Only used when `statelessPower` is `false`: if HomeKit thinks the tree is off when you pick a mode, send Power first. |
 | `transport` | `auto` | `auto` (raw HCI socket, falling back to hcitool), `hci-socket`, `hcitool`, or `dry-run` (just logs the packets). |
 | `hciDevice` | `0` | Which adapter (`hci0`, `hci1`, …). |
@@ -149,6 +153,22 @@ Note: several people report that these trees come back in a "demo" mode after a 
 ### All trees in range respond
 
 The LEDUP protocol has no per-tree address: every captured command uses the same fixed ID bytes. Every LEDUP tree within range will react to the same commands, just like with the app.
+
+### Verifying with a camera (or anything else)
+
+The tree can't confirm it received a command. If you have another way to see it, such as a camera pointed at the tree or a smart plug that reports power draw, set `verifyCommand` and the plugin will check after each change and correct a missed command.
+
+```json
+"verifyCommand": "/home/pi/check-tree.sh {state}"
+```
+
+- It runs `verifyDelayMs` (4 s) after each on, off or mode change, through `/bin/sh -c`, as the Homebridge user.
+- `{state}` is replaced with `on` or `off`, and `{mode}` with the mode id. Both are also in the environment as `LEDUP_EXPECTED_STATE` and `LEDUP_EXPECTED_MODE`.
+- **Exit 0**: the tree matches. **Exit 1**: it doesn't, so the plugin re-sends (up to `verifyRetries` times) and checks again. **Anything else**, or running past `verifyTimeoutMs`: the plugin logs a warning and leaves it.
+- With `statelessPower` the re-send repeats the same sequence. With plain toggles it sends one Power toggle.
+- A new command cancels a pending check for an older one.
+
+Output from the command shows in the Homebridge log in debug mode.
 
 ## Testing from the command line
 

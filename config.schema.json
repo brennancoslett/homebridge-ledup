@@ -18,8 +18,18 @@
         "type": "string",
         "default": "switches",
         "oneOf": [
-          { "title": "Switches (Power + one switch per mode)", "enum": ["switches"] },
-          { "title": "TV-style accessory with a mode picker (added separately)", "enum": ["television"] }
+          {
+            "title": "Switches (Power + one switch per mode)",
+            "enum": [
+              "switches"
+            ]
+          },
+          {
+            "title": "TV-style accessory with a mode picker (added separately)",
+            "enum": [
+              "television"
+            ]
+          }
         ]
       },
       "hiddenModes": {
@@ -29,11 +39,36 @@
         "items": {
           "type": "string",
           "oneOf": [
-            { "title": "Steady Warm White", "enum": ["steady-ww"] },
-            { "title": "Steady Multicolor", "enum": ["steady-multi"] },
-            { "title": "Twinkle Warm White", "enum": ["twinkle-ww"] },
-            { "title": "Slow Fade Warm White", "enum": ["slow-fade-ww"] },
-            { "title": "Slow Fade Multicolor", "enum": ["slow-fade-multi"] }
+            {
+              "title": "Steady Warm White",
+              "enum": [
+                "steady-ww"
+              ]
+            },
+            {
+              "title": "Steady Multicolor",
+              "enum": [
+                "steady-multi"
+              ]
+            },
+            {
+              "title": "Twinkle Warm White",
+              "enum": [
+                "twinkle-ww"
+              ]
+            },
+            {
+              "title": "Slow Fade Warm White",
+              "enum": [
+                "slow-fade-ww"
+              ]
+            },
+            {
+              "title": "Slow Fade Multicolor",
+              "enum": [
+                "slow-fade-multi"
+              ]
+            }
           ]
         }
       },
@@ -55,20 +90,63 @@
         "type": "boolean",
         "default": true
       },
+      "verifyCommand": {
+        "title": "Verify Command",
+        "description": "Optional shell command run a few seconds after each on/off/mode change to check the real tree, e.g. a camera script. {state} is replaced with on or off. Exit 0 = the tree matches, 1 = it doesn't (the plugin re-sends), anything else = couldn't tell.",
+        "type": "string",
+        "placeholder": "/path/to/check-tree --expect {state}"
+      },
+      "verifyDelayMs": {
+        "title": "Verify Delay (ms)",
+        "description": "Wait this long after a command before running the verify command.",
+        "type": "integer",
+        "default": 4000,
+        "minimum": 0,
+        "maximum": 60000
+      },
+      "verifyRetries": {
+        "title": "Verify Retries",
+        "description": "How many times to re-send when the verify command reports a mismatch.",
+        "type": "integer",
+        "default": 1,
+        "minimum": 0,
+        "maximum": 5
+      },
+      "verifyTimeoutMs": {
+        "title": "Verify Timeout (ms)",
+        "type": "integer",
+        "default": 30000,
+        "minimum": 1000,
+        "maximum": 120000
+      },
       "customCommands": {
         "title": "Custom Commands",
         "type": "array",
         "items": {
           "type": "object",
           "properties": {
-            "name": { "title": "Name", "type": "string", "required": true },
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "required": true
+            },
             "type": {
               "title": "Type",
               "type": "string",
               "default": "mode",
               "oneOf": [
-                { "title": "Mode (exclusive switch)", "enum": ["mode"] },
-                { "title": "Button (momentary)", "enum": ["button"] }
+                {
+                  "title": "Mode (exclusive switch)",
+                  "enum": [
+                    "mode"
+                  ]
+                },
+                {
+                  "title": "Button (momentary)",
+                  "enum": [
+                    "button"
+                  ]
+                }
               ]
             },
             "body": {
@@ -77,8 +155,18 @@
               "pattern": "^\\s*([0-9a-fA-F]{2}\\s*){11}$",
               "placeholder": "08005affffff4f0810ff4e"
             },
-            "cmd": { "title": "…or Command Code (0-255)", "type": "integer", "minimum": 0, "maximum": 255 },
-            "key": { "title": "…and Key K (0-255)", "type": "integer", "minimum": 0, "maximum": 255 }
+            "cmd": {
+              "title": "\u2026or Command Code (0-255)",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "key": {
+              "title": "\u2026and Key K (0-255)",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
           }
         }
       },
@@ -87,10 +175,30 @@
         "type": "string",
         "default": "auto",
         "oneOf": [
-          { "title": "Auto (raw HCI socket, fall back to hcitool)", "enum": ["auto"] },
-          { "title": "Raw HCI socket (needs CAP_NET_RAW on node)", "enum": ["hci-socket"] },
-          { "title": "hcitool (needs root or sudo)", "enum": ["hcitool"] },
-          { "title": "Dry run (log packets, don't transmit)", "enum": ["dry-run"] }
+          {
+            "title": "Auto (raw HCI socket, fall back to hcitool)",
+            "enum": [
+              "auto"
+            ]
+          },
+          {
+            "title": "Raw HCI socket (needs CAP_NET_RAW on node)",
+            "enum": [
+              "hci-socket"
+            ]
+          },
+          {
+            "title": "hcitool (needs root or sudo)",
+            "enum": [
+              "hcitool"
+            ]
+          },
+          {
+            "title": "Dry run (log packets, don't transmit)",
+            "enum": [
+              "dry-run"
+            ]
+          }
         ]
       },
       "hciDevice": {
@@ -142,15 +250,39 @@
           "key": "customCommands",
           "type": "array",
           "buttonText": "Add Command",
-          "items": ["customCommands[].name", "customCommands[].type", "customCommands[].body", "customCommands[].cmd", "customCommands[].key"]
+          "items": [
+            "customCommands[].name",
+            "customCommands[].type",
+            "customCommands[].body",
+            "customCommands[].cmd",
+            "customCommands[].key"
+          ]
         }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Verification",
+      "expandable": true,
+      "items": [
+        "verifyCommand",
+        "verifyDelayMs",
+        "verifyRetries",
+        "verifyTimeoutMs"
       ]
     },
     {
       "type": "fieldset",
       "title": "Bluetooth",
       "expandable": true,
-      "items": ["transport", "hciDevice", "useSudo", "burstMs", "advertisingIntervalMs", "channel37Only"]
+      "items": [
+        "transport",
+        "hciDevice",
+        "useSudo",
+        "burstMs",
+        "advertisingIntervalMs",
+        "channel37Only"
+      ]
     }
   ]
 }
