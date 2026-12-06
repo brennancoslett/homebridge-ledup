@@ -43,9 +43,15 @@
         "type": "boolean",
         "default": false
       },
+      "statelessPower": {
+        "title": "Reliable on/off (recommended)",
+        "description": "On sends the current mode (a mode command turns the tree on); Off sends the mode, then Power. Both work whatever state the tree is in, so a missed command can't leave it stuck on. Off makes an already-off tree flash on for about a second.",
+        "type": "boolean",
+        "default": true
+      },
       "powerOnBeforeMode": {
         "title": "Turn the tree on before selecting a mode",
-        "description": "When HomeKit thinks the tree is off and you pick a mode, send Power first.",
+        "description": "Only used when reliable on/off is disabled. When HomeKit thinks the tree is off and you pick a mode, send Power first.",
         "type": "boolean",
         "default": true
       },
@@ -101,7 +107,7 @@
       "burstMs": {
         "title": "Broadcast Duration per Command (ms)",
         "type": "integer",
-        "default": 400,
+        "default": 1000,
         "minimum": 100,
         "maximum": 3000
       },
@@ -129,6 +135,7 @@
       "expandable": true,
       "items": [
         "hiddenModes",
+        "statelessPower",
         "powerOnBeforeMode",
         "showResyncButton",
         {

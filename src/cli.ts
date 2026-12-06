@@ -157,7 +157,7 @@ function findKnown(f: { cmd: number; key: number; standardLayout: boolean }): Co
 async function cmdSend(args: Args): Promise<void> {
   const specs = args._.slice(1);
   if (specs.length === 0) {
-    throw new Error('usage: ledup send <command> [<command> ...] [--hci 0] [--transport auto|hci-socket|hcitool] [--sudo] [--burst 400] [--repeat N]');
+    throw new Error('usage: ledup send <command> [<command> ...] [--hci 0] [--transport auto|hci-socket|hcitool] [--sudo] [--burst 1000] [--repeat N]');
   }
   const log = makeLogger(!!args.verbose);
   const commands = specs.map(resolveCommand);
@@ -174,7 +174,7 @@ async function cmdSend(args: Args): Promise<void> {
         log,
       ),
     log,
-    { burstMs: num(args.burst, 400), gapMs: num(args.gap, 300) },
+    { burstMs: num(args.burst, 1000), gapMs: num(args.gap, 300) },
   );
   const repeat = Math.max(1, num(args.repeat, 1));
   try {
@@ -260,7 +260,7 @@ Usage:
   ledup encode <command> [--counter N]
   ledup decode <hex>
   ledup send <command> [<command> ...] [--hci 0] [--transport auto|hci-socket|hcitool]
-                                       [--sudo] [--burst 400] [--ch37] [--repeat N] [--verbose]
+                                       [--sudo] [--burst 1000] [--ch37] [--repeat N] [--verbose]
   ledup learn [--hci 0] [--seconds N] [--dbus-only] [--verbose]
 
 <command> is a built-in id from "ledup list" (e.g. power, steady-ww),

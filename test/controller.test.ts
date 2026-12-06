@@ -4,25 +4,77 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { describe, it } from 'node:test';
 import { resolveCommands } from '../src/commands';
-import { Sender, StateStore, TreeController } from '../src/controller';
+import { ControllerOptions, DEFAULT_CONTROLLER_OPTIONS, Sender, StateStore, TreeController } from '../src/controller';
 import { CommandTemplate } from '../src/protocol';
 import { silentLogger } from '../src/transport';
 
-function setup(opts = { powerOnBeforeMode: true }, store: StateStore | null = null) {
+function setup(opts: Partial<ControllerOptions> = {}, store: StateStore | null = null, sendDelayMs = 0) {
   const commands = resolveCommands([{ name: 'Brighter', type: 'button', cmd: 0x30, key: 1 }], []);
   const sent: string[] = [];
   const sender: Sender = {
     async send(_t: CommandTemplate, label?: string) {
+      if (sendDelayMs) {
+        await new Promise((r) => setTimeout(r, sendDelayMs));
+      }
       sent.push(label ?? '?');
     },
   };
-  const controller = new TreeController(commands, sender, store, silentLogger, opts);
+  const controller = new TreeController(commands, sender, store, silentLogger, { ...DEFAULT_CONTROLLER_OPTIONS, ...opts });
   return { controller, sent };
 }
 
-describe('TreeController', () => {
-  it('only toggles power when the requested state differs', async () => {
+describe('TreeController (stateless power)', () => {
+  it('turns on with a mode command only, defaulting to the first mode', async () => {
     const { controller, sent } = setup();
+    await controller.init();
+    await controller.setPower(true);
+    assert.deepEqual(sent, ['Steady Warm White']);
+    assert.deepEqual(controller.current, { power: true, mode: 'steady-ww' });
+  });
+
+  it('turns off with mode then Power, and on restores the last mode', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.selectMode('slow-fade-multi');
+    await controller.setPower(false);
+    assert.deepEqual(sent, ['Slow Fade Multicolor', 'Slow Fade Multicolor', 'Power']);
+    assert.deepEqual(controller.current, { power: false, mode: 'slow-fade-multi' });
+    sent.length = 0;
+    await controller.setPower(true);
+    assert.deepEqual(sent, ['Slow Fade Multicolor']);
+    assert.ok(controller.isModeActive('slow-fade-multi'));
+  });
+
+  it('re-sends on and off even when it believes the tree is already in that state', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.setPower(false);
+    await controller.setPower(true);
+    await controller.setPower(true);
+    assert.deepEqual(sent, ['Steady Warm White', 'Power', 'Steady Warm White', 'Steady Warm White']);
+  });
+
+  it('selecting a mode never sends Power', async () => {
+    const { controller, sent } = setup();
+    await controller.init();
+    await controller.selectMode('twinkle-ww');
+    assert.deepEqual(sent, ['Twinkle Warm White']);
+    assert.equal(controller.current.power, true);
+  });
+
+  it('does not send Power when HomeKit sets Active and the input at the same time', async () => {
+    const { controller, sent } = setup({}, null, 5);
+    await controller.init();
+    await Promise.all([controller.setPower(true), controller.selectMode('twinkle-ww')]);
+    assert.ok(!sent.includes('Power'), `sent ${sent.join(', ')}`);
+    assert.equal(sent.at(-1), 'Twinkle Warm White');
+    assert.deepEqual(controller.current, { power: true, mode: 'twinkle-ww' });
+  });
+});
+
+describe('TreeController (toggle power)', () => {
+  it('only toggles power when the requested state differs', async () => {
+    const { controller, sent } = setup({ statelessPower: false });
     await controller.init();
     await controller.setPower(false);
     assert.deepEqual(sent, []);
@@ -33,7 +85,7 @@ describe('TreeController', () => {
   });
 
   it('turns the tree on before selecting a mode', async () => {
-    const { controller, sent } = setup();
+    const { controller, sent } = setup({ statelessPower: false });
     await controller.init();
     await controller.selectMode('twinkle-ww');
     assert.deepEqual(sent, ['Power', 'Twinkle Warm White']);
@@ -44,7 +96,7 @@ describe('TreeController', () => {
   });
 
   it('can skip the power toggle before a mode', async () => {
-    const { controller, sent } = setup({ powerOnBeforeMode: false });
+    const { controller, sent } = setup({ statelessPower: false, powerOnBeforeMode: false });
     await controller.init();
     await controller.selectMode('steady-multi');
     assert.deepEqual(sent, ['Steady Multicolor']);
@@ -58,6 +110,13 @@ describe('TreeController', () => {
     await controller.press(controller.commands.buttons[0].id);
     assert.deepEqual(sent, ['Power', 'Brighter']);
     assert.deepEqual(controller.current, { power: false, mode: null });
+  });
+
+  it('serialises overlapping power and mode requests so Power is sent once', async () => {
+    const { controller, sent } = setup({ statelessPower: false }, null, 5);
+    await controller.init();
+    await Promise.all([controller.setPower(true), controller.selectMode('twinkle-ww')]);
+    assert.deepEqual(sent, ['Power', 'Twinkle Warm White']);
   });
 
   it('does not update state when sending fails', async () => {

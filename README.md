@@ -100,11 +100,12 @@ All options:
 | `hiddenModes` | `[]` | Built-in modes to hide: `steady-ww`, `steady-multi`, `twinkle-ww`, `slow-fade-ww`, `slow-fade-multi`. |
 | `customCommands` | `[]` | Extra commands, see [Adding more buttons](#adding-more-buttons-ledup-learn). |
 | `showResyncButton` | `false` | Adds a momentary **Power Toggle** switch that toggles the tree *without* changing HomeKit's power state, see [Keeping HomeKit in sync](#keeping-homekit-in-sync). |
-| `powerOnBeforeMode` | `true` | If HomeKit thinks the tree is off when you pick a mode, send Power first. |
+| `statelessPower` | `true` | Make on/off independent of the tree's real state. **On** sends the current mode (any mode command turns the tree on); **Off** sends the mode and then Power. A missed or doubled command can't leave the tree stuck on. Side effect: turning off a tree that's already off makes it flash on for about a second. Set `false` to use plain Power toggles. |
+| `powerOnBeforeMode` | `true` | Only used when `statelessPower` is `false`: if HomeKit thinks the tree is off when you pick a mode, send Power first. |
 | `transport` | `auto` | `auto` (raw HCI socket, falling back to hcitool), `hci-socket`, `hcitool`, or `dry-run` (just logs the packets). |
 | `hciDevice` | `0` | Which adapter (`hci0`, `hci1`, …). |
 | `useSudo` | `false` | Run `hcitool` through `sudo -n`. |
-| `burstMs` | `400` | How long each command is broadcast. |
+| `burstMs` | `1000` | How long each command is broadcast. Longer is more reliable; 400 ms (about 4 packets at a 100 ms interval) was sometimes missed. |
 | `advertisingIntervalMs` | `20` | Advertising interval during a burst (20 ms is the minimum allowed). Controllers that still follow the pre-Bluetooth-5 100 ms minimum (e.g. the Raspberry Pi 4) reject 20 ms; the plugin then switches to 100 ms automatically. |
 | `channel37Only` | `false` | The tree listens only on BLE channel 37. Turning this on puts the whole burst on that channel. Leave it off unless commands are being missed. |
 
@@ -126,14 +127,16 @@ All options:
 
 ## How it behaves in HomeKit
 
-- **Power** sends the tree's power command. That command is a *toggle*, so the plugin only sends it when the state you ask for differs from the state it believes the tree is in.
+- **Power on** restores the last mode you picked (the first mode if none has been picked yet). **Power off** sends that mode and then the tree's power toggle, so the tree ends up off whatever state it was in (see `statelessPower`).
 - **Mode switches** act as a group: turning one on selects that mode and turns the others off. Turning off the active mode turns the tree off.
 - **Buttons** (custom commands with `"type": "button"`) send once, then flip back off.
 - The state survives Homebridge restarts. It's stored in `<storage>/homebridge-ledup/state.json`.
 
 ### Keeping HomeKit in sync
 
-The tree can't report its state. If someone uses the physical remote or the LEDUP app, or the tree loses power, HomeKit may show the opposite of reality. To fix it, enable `showResyncButton` and tap **Power Toggle** once. It flips the real tree without changing what HomeKit shows. Alternatively, just toggle Power in HomeKit twice.
+The tree can't report its state, and its only power command is a toggle. With `statelessPower` (the default) that mostly doesn't matter: On and Off always end in the requested state, so if HomeKit and the tree ever disagree, just tap the state you want. An "off at bedtime" automation will turn the tree off even if HomeKit already thinks it's off.
+
+With `statelessPower` disabled, a missed command or the physical remote can leave HomeKit showing the opposite of reality. Enable `showResyncButton` and tap **Power Toggle** once to flip the real tree without changing what HomeKit shows, or toggle Power in HomeKit twice.
 
 Note: several people report that these trees come back in a "demo" mode after a power cut. If you run the tree from a smart plug, add an automation that selects your preferred mode a few seconds after the plug turns on.
 
@@ -227,7 +230,8 @@ The same receiver family (identical sync word, CRC and whitening alignment) is u
 | `@abandonware/bluetooth-hci-socket is not installed or failed to build` | `sudo apt install build-essential python3`, then reinstall the plugin. Or use `"transport": "hcitool"`. |
 | `hci0 is down` | `bluetoothctl power on` / `sudo rfkill unblock bluetooth` |
 | `… failed with HCI status 0x0c (command disallowed)` | Something else on the Pi is advertising. Stop other BLE-advertising plugins or services and try again. |
-| HomeKit shows the wrong state | Use the **Power Toggle** resync button. |
+| HomeKit shows the wrong state | Tap the state you want; with `statelessPower` on, it always lands there. Otherwise use the **Power Toggle** resync button. |
+| Tree sometimes ignores a command | Increase `burstMs` or move the Pi closer. |
 
 To see each packet and HCI command, run Homebridge in debug mode (`-D`, or enable debug in the Homebridge UI settings).
 

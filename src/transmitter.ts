@@ -8,7 +8,7 @@ export interface TransmitterOptions {
   gapMs: number;
 }
 
-export const DEFAULT_TRANSMITTER_OPTIONS: TransmitterOptions = { burstMs: 400, gapMs: 150 };
+export const DEFAULT_TRANSMITTER_OPTIONS: TransmitterOptions = { burstMs: 1000, gapMs: 150 };
 
 /**
  * Serialises commands onto a transport. Each send uses a fresh counter value

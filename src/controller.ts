@@ -51,9 +51,18 @@ export class StateStore {
 }
 
 export interface ControllerOptions {
-  /** Send a power toggle before a mode if we believe the tree is off. */
+  /**
+   * Make power commands independent of the tree's real state. A mode command
+   * turns the tree on from off, so "on" sends only a mode and "off" sends a
+   * mode (now definitely on) followed by Power (now definitely off). A missed
+   * or doubled packet can't leave the tree stuck in the wrong state.
+   */
+  statelessPower: boolean;
+  /** Toggle mode only: send Power before a mode if we believe the tree is off. */
   powerOnBeforeMode: boolean;
 }
+
+export const DEFAULT_CONTROLLER_OPTIONS: ControllerOptions = { statelessPower: true, powerOnBeforeMode: true };
 
 /**
  * Owns the believed tree state and turns HomeKit intents into commands. The
@@ -62,13 +71,15 @@ export interface ControllerOptions {
  */
 export class TreeController extends EventEmitter {
   private state: TreeState = { power: false, mode: null };
+  /** Serialises operations so overlapping HomeKit writes can't race on `state`. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(
     readonly commands: CommandSet,
     private readonly sender: Sender,
     private readonly store: StateStore | null,
     private readonly log: Logger,
-    private readonly options: ControllerOptions = { powerOnBeforeMode: true },
+    private readonly options: ControllerOptions = DEFAULT_CONTROLLER_OPTIONS,
   ) {
     super();
   }
@@ -100,51 +111,85 @@ export class TreeController extends EventEmitter {
     await this.sender.send(cmd, cmd.name);
   }
 
-  async setPower(on: boolean): Promise<void> {
-    if (on === this.state.power) {
-      this.log.debug(`power already ${on ? 'on' : 'off'}; not toggling`);
-      return;
-    }
-    this.log.info(`turning tree ${on ? 'on' : 'off'}`);
-    await this.send(this.commands.power);
-    await this.commit({ power: on });
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
   }
 
-  async selectMode(id: string): Promise<void> {
-    const mode = this.commands.modes.find((m) => m.id === id);
-    if (!mode) {
-      throw new Error(`unknown mode "${id}"`);
-    }
-    if (!this.state.power && this.options.powerOnBeforeMode) {
-      this.log.info('tree is off; turning it on first');
+  /** The mode to (re)send when only power was requested. */
+  private currentOrDefaultMode(): Command | undefined {
+    const modes = this.commands.modes;
+    return modes.find((m) => m.id === this.state.mode) ?? modes[0];
+  }
+
+  setPower(on: boolean): Promise<void> {
+    return this.exclusive(async () => {
+      const mode = this.options.statelessPower ? this.currentOrDefaultMode() : undefined;
+      if (mode) {
+        // Always send, even if we believe the tree is already in that state:
+        // the sequence is safe to repeat and corrects a tree that drifted.
+        this.log.info(`turning tree ${on ? 'on' : 'off'}`);
+        await this.send(mode);
+        if (on) {
+          await this.commit({ power: true, mode: mode.id });
+          return;
+        }
+        await this.send(this.commands.power);
+        await this.commit({ power: false, mode: mode.id });
+        return;
+      }
+      if (on === this.state.power) {
+        this.log.debug(`power already ${on ? 'on' : 'off'}; not toggling`);
+        return;
+      }
+      this.log.info(`turning tree ${on ? 'on' : 'off'}`);
       await this.send(this.commands.power);
-      await this.commit({ power: true });
-    }
-    this.log.info(`mode: ${mode.name}`);
-    await this.send(mode);
-    await this.commit({ power: true, mode: id });
+      await this.commit({ power: on });
+    });
   }
 
-  async press(id: string): Promise<void> {
-    const button = this.commands.buttons.find((b) => b.id === id);
-    if (!button) {
-      throw new Error(`unknown button "${id}"`);
-    }
-    this.log.info(`button: ${button.name}`);
-    await this.send(button);
+  selectMode(id: string): Promise<void> {
+    return this.exclusive(async () => {
+      const mode = this.commands.modes.find((m) => m.id === id);
+      if (!mode) {
+        throw new Error(`unknown mode "${id}"`);
+      }
+      if (!this.options.statelessPower && !this.state.power && this.options.powerOnBeforeMode) {
+        this.log.info('tree is off; turning it on first');
+        await this.send(this.commands.power);
+        await this.commit({ power: true });
+      }
+      this.log.info(`mode: ${mode.name}`);
+      await this.send(mode);
+      await this.commit({ power: true, mode: id });
+    });
+  }
+
+  press(id: string): Promise<void> {
+    return this.exclusive(async () => {
+      const button = this.commands.buttons.find((b) => b.id === id);
+      if (!button) {
+        throw new Error(`unknown button "${id}"`);
+      }
+      this.log.info(`button: ${button.name}`);
+      await this.send(button);
+    });
   }
 
   /**
    * Send a power toggle without changing the believed state. Used to bring
    * the real tree back in line when HomeKit and the tree disagree.
    */
-  async resyncToggle(): Promise<void> {
-    this.log.info('sending power toggle (state resync, HomeKit state unchanged)');
-    await this.send(this.commands.power);
+  resyncToggle(): Promise<void> {
+    return this.exclusive(async () => {
+      this.log.info('sending power toggle (state resync, HomeKit state unchanged)');
+      await this.send(this.commands.power);
+    });
   }
 
   /** Correct the believed state without sending anything. */
-  async assume(patch: Partial<TreeState>): Promise<void> {
-    await this.commit(patch);
+  assume(patch: Partial<TreeState>): Promise<void> {
+    return this.exclusive(() => this.commit(patch));
   }
 }

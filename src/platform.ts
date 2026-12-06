@@ -48,6 +48,7 @@ export class LedupPlatform implements DynamicPlatformPlugin {
 
     const store = new StateStore(path.join(api.user.storagePath(), 'homebridge-ledup', 'state.json'), this.log);
     this.controller = new TreeController(commands, this.transmitter, store, this.log, {
+      statelessPower: this.config.statelessPower !== false,
       powerOnBeforeMode: this.config.powerOnBeforeMode !== false,
     });
 

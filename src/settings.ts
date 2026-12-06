@@ -15,6 +15,9 @@ export interface LedupPlatformConfig extends PlatformConfig {
   customCommands?: CustomCommandConfig[];
   /** Add a momentary "Power Toggle" switch that toggles the tree without changing HomeKit state. */
   showResyncButton?: boolean;
+  /** Use mode commands so on/off work whatever state the tree is in (default true). */
+  statelessPower?: boolean;
+  /** Only when statelessPower is false: send Power before a mode if HomeKit thinks the tree is off. */
   powerOnBeforeMode?: boolean;
 
   transport?: TransportName;
