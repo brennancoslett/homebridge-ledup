@@ -55,6 +55,7 @@ export class LedupPlatform implements DynamicPlatformPlugin {
       verifier: verifyCommand
         ? new CommandVerifier(verifyCommand, this.log, clamp(this.config.verifyTimeoutMs ?? 30000, 1000, 120000))
         : undefined,
+      leadBurstMs: clamp(this.config.leadBurstMs ?? 300, 100, 3000),
       verifyDelayMs: clamp(this.config.verifyDelayMs ?? 4000, 0, 60000),
       verifyRetries: clamp(this.config.verifyRetries ?? 1, 0, 5),
     });
@@ -97,6 +98,26 @@ export class LedupPlatform implements DynamicPlatformPlugin {
       } else {
         this.api.updatePlatformAccessories([accessory]);
       }
+    } else if (this.config.publishExternally === false) {
+      // Bridged TV: shows up under the bridge with no separate pairing.
+      // HomeKit supports only one TV-type accessory per bridge.
+      const id = uuid.generate(`${PLUGIN_NAME}:television-bridged`);
+      const stale = this.cached.filter((a) => a.UUID !== id);
+      if (stale.length) {
+        this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, stale);
+      }
+      let accessory = this.cached.find((a) => a.UUID === id);
+      const isNew = !accessory;
+      if (!accessory) {
+        accessory = new this.api.platformAccessory(name, id, Categories.TELEVISION);
+      }
+      new TelevisionTreeAccessory(this.api, accessory, this.controller, this.log, !!this.config.showResyncButton, VERSION).setup(name);
+      if (isNew) {
+        this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      } else {
+        this.api.updatePlatformAccessories([accessory]);
+      }
+      this.log.info(`"${name}" is on the bridge as a TV-style accessory (only one TV accessory per bridge is supported).`);
     } else {
       if (this.cached.length) {
         this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, this.cached);
@@ -106,7 +127,7 @@ export class LedupPlatform implements DynamicPlatformPlugin {
       this.api.publishExternalAccessories(PLUGIN_NAME, [accessory]);
       this.log.info(
         `"${name}" is published as a separate (external) accessory. Add it in the Home app with ` +
-          '"Add Accessory" → "More options…" using the bridge setup code.',
+          '"Add Accessory" → "More options…" using the bridge setup code, or set "publishExternally": false to keep it on the bridge.',
       );
     }
 

@@ -228,3 +228,137 @@ describe('TreeController verification', () => {
     assert.deepEqual(checks, [{ power: true, mode: 'slow-fade-ww' }]);
   });
 });
+
+describe('TreeController verification with rapid commands', () => {
+  function rig(opts: { verifyMs?: number; results?: VerifyResult[]; delayMs?: number } = {}) {
+    const checks: TreeState[] = [];
+    const results = opts.results ?? [];
+    const verifier: Verifier = {
+      async verify(expected) {
+        checks.push({ ...expected });
+        if (opts.verifyMs) {
+          await new Promise((r) => setTimeout(r, opts.verifyMs));
+        }
+        return results.shift() ?? 'match';
+      },
+    };
+    const env = setup({ verifier, verifyDelayMs: opts.delayMs ?? 30 }, null, 2);
+    return { ...env, checks, results };
+  }
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  it('runs a single check, for the final state, after taps inside the delay', async () => {
+    const { controller, checks } = rig({ delayMs: 40 });
+    await controller.init();
+    await controller.setPower(true);
+    await wait(10);
+    await controller.setPower(false);
+    await wait(10);
+    await controller.setPower(true);
+    await wait(10);
+    await controller.setPower(false);
+    await controller.settled();
+    await wait(60);
+    assert.equal(checks.length, 1);
+    assert.equal(checks[0].power, false);
+  });
+
+  it('ignores a check that finishes after a newer tap, then checks the new state once', async () => {
+    const { controller, sent, checks } = rig({ delayMs: 5, verifyMs: 40, results: ['mismatch', 'match'] });
+    await controller.init();
+    await controller.setPower(true);
+    await wait(15); // the check for "on" is now running (and will say mismatch)
+    await controller.setPower(false);
+    await controller.settled();
+    await wait(60);
+    assert.deepEqual(
+      checks.map((c) => c.power),
+      [true, false],
+    );
+    assert.deepEqual(sent, ['Steady Warm White', 'Steady Warm White', 'Power'], 'no correction for the stale "on" check');
+  });
+
+  it('drops a mismatch result that arrives after a newer tap, without correcting', async () => {
+    const commands = resolveCommands([], []);
+    const sent: string[] = [];
+    const sender: Sender = {
+      async send(_t, label) {
+        sent.push(label ?? '?');
+      },
+    };
+    const checks: boolean[] = [];
+    let release!: (r: VerifyResult) => void;
+    const verifier: Verifier = {
+      verify(expected) {
+        checks.push(expected.power);
+        if (checks.length === 1) {
+          return new Promise<VerifyResult>((r) => (release = r)); // held until the next tap
+        }
+        return Promise.resolve('match');
+      },
+    };
+    const c = new TreeController(commands, sender, null, silentLogger, { ...DEFAULT_CONTROLLER_OPTIONS, verifier, verifyDelayMs: 1 });
+    await c.init();
+    await c.setPower(true);
+    while (checks.length < 1) {
+      await wait(1);
+    }
+    const off = c.setPower(false); // the tap arrives while the "on" check is running
+    release('mismatch');
+    await off;
+    await c.settled();
+    await wait(10);
+    assert.deepEqual(sent, ['Steady Warm White', 'Steady Warm White', 'Power'], 'no correction for the stale "on" check');
+    assert.deepEqual(checks, [true, false]);
+  });
+
+  it('skips queued requests that a newer tap replaced', async () => {
+    const { controller, sent, checks } = rig({ delayMs: 5 });
+    await controller.init();
+    // Four taps in the same instant: only the last one is sent.
+    await Promise.all([controller.setPower(false), controller.setPower(true), controller.setPower(false), controller.setPower(true)]);
+    await controller.settled();
+    await wait(20);
+    assert.deepEqual(sent, ['Steady Warm White']);
+    assert.deepEqual(controller.current, { power: true, mode: 'steady-ww' });
+    assert.deepEqual(checks.map((c) => c.power), [true]);
+  });
+
+  it('finishes the request already sending, then jumps to the newest', async () => {
+    const commands = resolveCommands([], []);
+    const sent: string[] = [];
+    const sender: Sender = {
+      async send(_t, label) {
+        await new Promise((r) => setTimeout(r, 10));
+        sent.push(label ?? '?');
+      },
+    };
+    const c = new TreeController(commands, sender, null, silentLogger, DEFAULT_CONTROLLER_OPTIONS);
+    await c.init();
+    const first = c.setPower(false);
+    await wait(2); // "off" is now sending
+    const rest = [c.setPower(true), c.setPower(false), c.selectMode('twinkle-ww')];
+    await Promise.all([first, ...rest]);
+    assert.deepEqual(sent, ['Steady Warm White', 'Power', 'Twinkle Warm White']);
+    assert.deepEqual(c.current, { power: true, mode: 'twinkle-ww' });
+  });
+
+  it('sends the off lead command with a short broadcast', async () => {
+    const commands = resolveCommands([], []);
+    const bursts: Array<[string, number | undefined]> = [];
+    const sender: Sender = {
+      async send(_t, label, options) {
+        bursts.push([label ?? '?', options?.burstMs]);
+      },
+    };
+    const c = new TreeController(commands, sender, null, silentLogger, { ...DEFAULT_CONTROLLER_OPTIONS, leadBurstMs: 250 });
+    await c.init();
+    await c.setPower(false);
+    await c.setPower(true);
+    assert.deepEqual(bursts, [
+      ['Steady Warm White', 250],
+      ['Power', undefined],
+      ['Steady Warm White', undefined],
+    ]);
+  });
+});

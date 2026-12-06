@@ -102,7 +102,8 @@ All options:
 | Option | Default | Description |
 | --- | --- | --- |
 | `name` | `Christmas Tree` | Accessory name. |
-| `presentation` | `switches` | `switches`: Power plus one switch per mode, bridged. `television`: a TV-style accessory where power is Active and the modes are inputs, so the Home app shows a picker. The TV accessory is published separately: in the Home app use *Add Accessory → More options…* and enter the bridge's setup code. |
+| `presentation` | `switches` | `switches`: Power plus one switch per mode, bridged. `television`: a TV-style accessory where power is Active and the modes are inputs, so the Home app shows a picker. By default the TV accessory is published separately (in the Home app use *Add Accessory → More options…* and enter the bridge's setup code); set `publishExternally` to `false` to keep it on the bridge. |
+| `publishExternally` | `true` | Television only. `true`: a separate accessory you add with the bridge's setup code. `false`: keep it on the bridge with your other accessories (no separate pairing). HomeKit supports only one TV-type accessory per bridge. Switching makes it a new accessory in the Home app, so remove the old one. |
 | `hiddenModes` | `[]` | Built-in modes to hide: `steady-ww`, `steady-multi`, `twinkle-ww`, `slow-fade-ww`, `slow-fade-multi`. |
 | `customCommands` | `[]` | Extra commands, see [Adding more buttons](#adding-more-buttons-ledup-learn). |
 | `showResyncButton` | `false` | Adds a momentary **Power Toggle** switch that toggles the tree *without* changing HomeKit's power state, see [Keeping HomeKit in sync](#keeping-homekit-in-sync). |
@@ -115,6 +116,7 @@ All options:
 | `transport` | `auto` | `auto` (raw HCI socket, falling back to hcitool), `hci-socket`, `hcitool`, or `dry-run` (just logs the packets). |
 | `hciDevice` | `0` | Which adapter (`hci0`, `hci1`, …). |
 | `useSudo` | `false` | Run `hcitool` through `sudo -n`. |
+| `leadBurstMs` | `300` | With `statelessPower`, the broadcast length of the mode command sent just before Power when turning off. The tree goes dark when Power starts, so shorter means a faster Off. |
 | `burstMs` | `1000` | How long each command is broadcast. Longer is more reliable; 400 ms (about 4 packets at a 100 ms interval) was sometimes missed. |
 | `advertisingIntervalMs` | `20` | Advertising interval during a burst (20 ms is the minimum allowed). Controllers that still follow the pre-Bluetooth-5 100 ms minimum (e.g. the Raspberry Pi 4) reject 20 ms; the plugin then switches to 100 ms automatically. |
 | `channel37Only` | `false` | The tree listens only on BLE channel 37. Turning this on puts the whole burst on that channel. Leave it off unless commands are being missed. |

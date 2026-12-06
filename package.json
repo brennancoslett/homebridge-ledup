@@ -1,7 +1,7 @@
 {
   "name": "homebridge-ledup",
   "displayName": "LEDUP Christmas Tree",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Homebridge plugin for pre-lit Christmas trees controlled by the LEDUP app (Home Accents Holiday / Home Depot), using the tree's Bluetooth LE advertising protocol.",
   "license": "MIT",
   "author": "Brennan Coslett",
@@ -41,7 +41,7 @@
   "scripts": {
     "build": "rimraf ./dist && tsc",
     "prepare": "npm run build",
-    "test": "npm run build && node --test \"dist/test/**/*.test.js\"",
+    "test": "npm run build && node --test dist/test/*.test.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

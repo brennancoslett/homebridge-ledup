@@ -32,6 +32,15 @@
           }
         ]
       },
+      "publishExternally": {
+        "title": "Publish the TV accessory separately",
+        "description": "Television only. On: a separate accessory you add with the bridge's setup code (HomeKit's usual way for TVs). Off: it stays on the bridge with your other accessories, with no separate pairing; HomeKit supports only one TV-type accessory per bridge.",
+        "type": "boolean",
+        "default": true,
+        "condition": {
+          "functionBody": "return model.presentation === 'television';"
+        }
+      },
       "hiddenModes": {
         "title": "Hide Built-in Modes",
         "type": "array",
@@ -219,6 +228,14 @@
         "minimum": 100,
         "maximum": 3000
       },
+      "leadBurstMs": {
+        "title": "Off: Lead Broadcast (ms)",
+        "description": "Broadcast length of the mode command sent just before Power when turning off. Shorter turns the tree off sooner.",
+        "type": "integer",
+        "default": 300,
+        "minimum": 100,
+        "maximum": 3000
+      },
       "advertisingIntervalMs": {
         "title": "Advertising Interval (ms)",
         "type": "integer",
@@ -237,6 +254,7 @@
   "layout": [
     "name",
     "presentation",
+    "publishExternally",
     {
       "type": "fieldset",
       "title": "Modes & Buttons",
@@ -280,6 +298,7 @@
         "hciDevice",
         "useSudo",
         "burstMs",
+        "leadBurstMs",
         "advertisingIntervalMs",
         "channel37Only"
       ]

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0
+
+- Faster Off: the mode command sent before Power is now a short broadcast (`leadBurstMs`, default 300 ms), so the tree goes dark about 0.5 s after the tap instead of 1.5 s.
+- A burst of taps goes straight to the last one: requests replaced by a newer tap before they start are skipped, so the tree doesn't flicker through every state.
+- Verification runs once, for the final state, after a burst of taps; a check or correction for a replaced request is dropped.
+- `publishExternally: false` keeps the TV-style accessory on the bridge instead of a separately paired accessory.
+- The "turning tree on" log line names the mode.
+- Tests run on Node 20 again.
+
 ## 1.0.0
 
 First public release.

@@ -10,6 +10,8 @@ export interface LedupPlatformConfig extends PlatformConfig {
   name?: string;
   /** "switches" (bridged, default) or "television" (external accessory with a mode picker). */
   presentation?: 'switches' | 'television';
+  /** Television only: publish as a separate accessory (default true) or keep it on the bridge (false). */
+  publishExternally?: boolean;
   /** Built-in mode ids to hide. */
   hiddenModes?: string[];
   customCommands?: CustomCommandConfig[];
@@ -30,6 +32,8 @@ export interface LedupPlatformConfig extends PlatformConfig {
   hciDevice?: number;
   useSudo?: boolean;
   burstMs?: number;
+  /** Broadcast length of the mode command sent just before Power when turning off (statelessPower). */
+  leadBurstMs?: number;
   advertisingIntervalMs?: number;
   channel37Only?: boolean;
 }

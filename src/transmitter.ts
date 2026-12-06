@@ -1,4 +1,5 @@
 import { CommandTemplate, buildAdvertisingData, bodyWithCounter, maxCounter, toHex } from './protocol';
+import type { SendOptions } from './controller';
 import { Logger, Transport } from './transport';
 
 export interface TransmitterOptions {
@@ -64,7 +65,7 @@ export class Transmitter {
   }
 
   /** Queue a command. Resolves once it has been fully advertised. */
-  send(template: CommandTemplate, label = 'command'): Promise<void> {
+  send(template: CommandTemplate, label = 'command', options: SendOptions = {}): Promise<void> {
     const job = this.queue.then(async () => {
       const body = bodyWithCounter(template, this.nextCounter(template));
       const adv = buildAdvertisingData(body);
@@ -72,7 +73,7 @@ export class Transmitter {
       let transport: Transport;
       try {
         transport = await this.getTransport();
-        await transport.advertise(adv, this.options.burstMs);
+        await transport.advertise(adv, options.burstMs ?? this.options.burstMs);
       } catch (e) {
         // Drop the transport so the next command re-opens it (adapter reset, etc).
         await this.reset();

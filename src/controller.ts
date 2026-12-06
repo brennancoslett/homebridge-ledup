@@ -12,8 +12,13 @@ export interface TreeState {
   mode: string | null;
 }
 
+export interface SendOptions {
+  /** Broadcast length for this command instead of the transmitter's default. */
+  burstMs?: number;
+}
+
 export interface Sender {
-  send(template: CommandTemplate, label?: string): Promise<void>;
+  send(template: CommandTemplate, label?: string, options?: SendOptions): Promise<void>;
 }
 
 /** Result of checking the real tree against the state we just set. */
@@ -68,6 +73,13 @@ export interface ControllerOptions {
   statelessPower: boolean;
   /** Toggle mode only: send Power before a mode if we believe the tree is off. */
   powerOnBeforeMode: boolean;
+  /**
+   * Broadcast length of the mode command sent just before Power when turning
+   * off. The tree only goes dark once Power starts, so this sets how long Off
+   * takes. It only matters if the tree was already off; a verifier corrects
+   * a miss.
+   */
+  leadBurstMs?: number;
   /** Optional check of the real tree after each power/mode change. */
   verifier?: Verifier;
   /** Wait this long after a command before verifying. */
@@ -78,6 +90,7 @@ export interface ControllerOptions {
 
 export const DEFAULT_CONTROLLER_OPTIONS: ControllerOptions = { statelessPower: true, powerOnBeforeMode: true };
 export const DEFAULT_VERIFY_DELAY_MS = 4000;
+export const DEFAULT_LEAD_BURST_MS = 300;
 export const DEFAULT_VERIFY_RETRIES = 1;
 
 /**
@@ -89,7 +102,7 @@ export class TreeController extends EventEmitter {
   private state: TreeState = { power: false, mode: null };
   /** Serialises operations so overlapping HomeKit writes can't race on `state`. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** Bumped on every power/mode change; a pending verification for an older one is dropped. */
+  /** Bumped when each power/mode request arrives; a check for an older one is dropped. */
   private generation = 0;
   private verification: Promise<void> = Promise.resolve();
 
@@ -126,8 +139,8 @@ export class TreeController extends EventEmitter {
     await this.store?.save(this.state);
   }
 
-  private async send(cmd: Command): Promise<void> {
-    await this.sender.send(cmd, cmd.name);
+  private async send(cmd: Command, options?: SendOptions): Promise<void> {
+    await this.sender.send(cmd, cmd.name, options);
   }
 
   private exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -143,21 +156,27 @@ export class TreeController extends EventEmitter {
   }
 
   setPower(on: boolean): Promise<void> {
+    const gen = ++this.generation; // cancels any pending check right away
     return this.exclusive(async () => {
+      if (this.superseded(gen)) {
+        return;
+      }
       const mode = this.options.statelessPower ? this.currentOrDefaultMode() : undefined;
       if (mode) {
         // Always send, even if we believe the tree is already in that state:
         // the sequence is safe to repeat and corrects a tree that drifted.
-        this.log.info(`turning tree ${on ? 'on' : 'off'}`);
+        this.log.info(on ? `turning tree on: ${mode.name}` : `turning tree off (last mode: ${mode.name})`);
         const sequence = async () => {
-          await this.send(mode);
-          if (!on) {
-            await this.send(this.commands.power);
+          if (on) {
+            await this.send(mode);
+            return;
           }
+          await this.send(mode, { burstMs: this.options.leadBurstMs ?? DEFAULT_LEAD_BURST_MS });
+          await this.send(this.commands.power);
         };
         await sequence();
         await this.commit({ power: on, mode: mode.id });
-        this.scheduleVerify(sequence);
+        this.scheduleVerify(gen, sequence);
         return;
       }
       if (on === this.state.power) {
@@ -167,12 +186,16 @@ export class TreeController extends EventEmitter {
       this.log.info(`turning tree ${on ? 'on' : 'off'}`);
       await this.send(this.commands.power);
       await this.commit({ power: on });
-      this.scheduleVerify();
+      this.scheduleVerify(gen);
     });
   }
 
   selectMode(id: string): Promise<void> {
+    const gen = ++this.generation;
     return this.exclusive(async () => {
+      if (this.superseded(gen)) {
+        return;
+      }
       const mode = this.commands.modes.find((m) => m.id === id);
       if (!mode) {
         throw new Error(`unknown mode "${id}"`);
@@ -185,8 +208,21 @@ export class TreeController extends EventEmitter {
       this.log.info(`mode: ${mode.name}`);
       await this.send(mode);
       await this.commit({ power: true, mode: id });
-      this.scheduleVerify(() => this.send(mode));
+      this.scheduleVerify(gen, () => this.send(mode));
     });
+  }
+
+  /**
+   * A newer power/mode request arrived while this one waited in the queue.
+   * Every request sets a complete end state, so only the newest needs
+   * sending; skipping the rest stops a burst of taps from flickering the tree.
+   */
+  private superseded(gen: number): boolean {
+    if (gen === this.generation) {
+      return false;
+    }
+    this.log.debug('skipping a request that a newer one replaced');
+    return true;
   }
 
   /** Resolves once any pending verification (and its corrections) has finished. */
@@ -200,10 +236,11 @@ export class TreeController extends EventEmitter {
    * power); without it a mismatch can only mean the power toggle was missed,
    * so one Power toggle brings the tree back in line.
    */
-  private scheduleVerify(resend?: () => Promise<void>): void {
+  private scheduleVerify(gen: number, resend?: () => Promise<void>): void {
     const verifier = this.options.verifier;
-    const gen = ++this.generation;
-    if (!verifier) {
+    if (!verifier || gen !== this.generation) {
+      // No verifier, or a newer request arrived while this one was sending:
+      // only the newest request gets checked.
       return;
     }
     const delay = this.options.verifyDelayMs ?? DEFAULT_VERIFY_DELAY_MS;
