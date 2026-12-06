@@ -21,41 +21,32 @@ You don't pair anything. The tree only listens for broadcasts, so the Raspberry 
 
 ## Install
 
-The plugin isn't on npm, so build a package and install it on the Pi.
+**Homebridge UI:** open *Plugins*, search for **LEDUP**, and install *LEDUP Christmas Tree*.
 
-**1. Build the package** (on the Pi or any computer with Node.js):
+**Command line:** in your Homebridge storage directory (where `config.json` lives, `/var/lib/homebridge` on the Raspberry Pi image), as the user that owns it:
 
 ```bash
-git clone <this repo> homebridge-ledup
+npm install homebridge-ledup
+```
+
+The plugin has an optional native module for raw Bluetooth sockets. If it can't build (no compiler), the plugin still works through `hcitool`; install the build tools first if you want it: `sudo apt install -y build-essential python3`.
+
+Then grant Bluetooth permissions ([below](#bluetooth-permissions)) and restart Homebridge.
+
+<details>
+<summary>Installing from source</summary>
+
+```bash
+git clone https://github.com/brennancoslett/homebridge-ledup.git
 cd homebridge-ledup
 npm install
-npm test          # optional: runs the protocol test-suite
-npm pack          # creates homebridge-ledup-0.1.0.tgz
+npm test
+npm pack          # creates homebridge-ledup-<version>.tgz
 ```
 
-**2. Install it into Homebridge on the Pi.** Copy the `.tgz` to the Pi (e.g. `scp homebridge-ledup-0.1.0.tgz pi@homebridge.local:/tmp/`), then install the native build tools once:
+Copy the `.tgz` somewhere permanent on the Homebridge machine (e.g. `/var/lib/homebridge/local-plugins/`) and run `npm install ./local-plugins/homebridge-ledup-<version>.tgz` in the storage directory, as the user that owns it.
 
-```bash
-sudo apt install -y build-essential python3
-```
-
-Then install the plugin, using one of these:
-
-- **Homebridge UI → Terminal** (already runs as the `homebridge` user in the right folder):
-  ```bash
-  npm install /tmp/homebridge-ledup-0.1.0.tgz
-  ```
-- **SSH** on the official Homebridge Raspberry Pi image:
-  ```bash
-  cd /var/lib/homebridge
-  sudo -u homebridge /opt/homebridge/bin/npm install /tmp/homebridge-ledup-0.1.0.tgz
-  ```
-  Run npm as whichever user owns the storage directory (check with `ls -ld /var/lib/homebridge`). If you've changed Homebridge to run as `pi`, drop the `sudo -u homebridge`; otherwise npm fails with `EACCES`.
-
-  To keep the plugin across reinstalls, put the `.tgz` somewhere permanent first (e.g. `/var/lib/homebridge/local-plugins/`) and install from there, because `package.json` records the path.
-- **Other setups:** run `npm install <tgz>` in your Homebridge storage directory (where `config.json` lives), or `sudo npm install -g <tgz>` for a global install.
-
-**3. Grant Bluetooth permissions** ([below](#bluetooth-permissions)), then restart Homebridge.
+</details>
 
 ## Bluetooth permissions
 
@@ -72,7 +63,22 @@ sudo setcap 'cap_net_raw,cap_net_admin+eip' "$(readlink -f "$(which node)")"
 
 Redo this after every Node.js update (e.g. after `hb-service update-node`), because the new binary won't have the capability. This is the same step other Bluetooth Homebridge plugins (noble/bleno-based ones) require.
 
-**Alternative:** set `"transport": "hcitool"` and `"useSudo": true`. The plugin then runs `sudo -n hcitool cmd …` for each HCI command. This needs `hcitool` installed (part of `bluez` on Raspberry Pi OS Bookworm; it's deprecated and may be missing on newer releases) and passwordless sudo for the Homebridge user.
+**Alternative 1, hcitool with its own capability:** set `"transport": "hcitool"` and give only `hcitool` the capability, instead of every Node.js process:
+
+```bash
+sudo setcap 'cap_net_raw,cap_net_admin+eip' /usr/bin/hcitool
+```
+
+A `bluez` package update replaces `hcitool` and drops the capability. To re-apply it automatically after every apt run:
+
+```bash
+echo 'DPkg::Post-Invoke { "if [ -x /usr/bin/hcitool ]; then /usr/sbin/setcap cap_net_raw,cap_net_admin+eip /usr/bin/hcitool || true; fi"; };' \
+  | sudo tee /etc/apt/apt.conf.d/99-hcitool-cap
+```
+
+**Alternative 2, hcitool through sudo:** set `"transport": "hcitool"` and `"useSudo": true`. The plugin then runs `sudo -n hcitool cmd …` for each HCI command, which needs passwordless sudo for the Homebridge user and is slower.
+
+Both alternatives need `hcitool` (part of `bluez` on Raspberry Pi OS Bookworm; it's deprecated and may be missing on newer releases).
 
 Make sure Bluetooth is on: `bluetoothctl power on` (and `sudo rfkill unblock bluetooth` if needed).
 
