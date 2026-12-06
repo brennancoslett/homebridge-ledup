@@ -16,7 +16,14 @@ permissions:
   id-token: write # lets npm verify this run and record provenance
 
 jobs:
+  # The full CI matrix (Node 20-26) must pass before anything is published.
+  test:
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ github.event.inputs.tag || github.ref_name }}
+
   publish:
+    needs: test
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -38,5 +45,4 @@ jobs:
             exit 1
           fi
       - run: npm ci --omit=optional
-      - run: npm test
       - run: npm publish --provenance --access public

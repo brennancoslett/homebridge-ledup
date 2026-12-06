@@ -2,6 +2,12 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to test (the Release workflow passes the tag)
+        type: string
+        required: false
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -10,6 +16,8 @@ jobs:
         node: [20, 22, 24, 26]
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
