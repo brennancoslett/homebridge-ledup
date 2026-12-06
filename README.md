@@ -279,3 +279,11 @@ npm test        # build + unit tests (protocol, HCI encoding, controller)
 - Receiver-family insight (sync word, whitening alignment, CRC): the hxlight codec in [NicoIIT/ha-ble-adv](https://github.com/NicoIIT/ha-ble-adv).
 
 Not affiliated with Home Depot, Home Accents Holiday or the LEDUP app.
+
+## Releasing
+
+1. Bump `version` in `package.json` (and `package-lock.json`) and add a section to `CHANGELOG.md`.
+2. Commit, then tag and push: `git tag -a v1.2.0 -m "homebridge-ledup 1.2.0" && git push origin master v1.2.0`.
+3. The **Release** workflow tests and publishes to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers) (no token; the package page shows provenance). Create the GitHub release with the changelog section.
+
+To publish an existing tag again (for example after a failed run), start the Release workflow by hand from the Actions tab and enter the tag.
