@@ -10,8 +10,7 @@
       "name": {
         "title": "Accessory Name",
         "type": "string",
-        "default": "Christmas Tree",
-        "required": true
+        "default": "Christmas Tree"
       },
       "presentation": {
         "title": "Show In Home App As",
@@ -142,8 +141,7 @@
           "properties": {
             "name": {
               "title": "Name",
-              "type": "string",
-              "required": true
+              "type": "string"
             },
             "type": {
               "title": "Type",
@@ -182,7 +180,10 @@
               "minimum": 0,
               "maximum": 255
             }
-          }
+          },
+          "required": [
+            "name"
+          ]
         }
       },
       "transport": {
@@ -255,7 +256,10 @@
         "type": "boolean",
         "default": false
       }
-    }
+    },
+    "required": [
+      "name"
+    ]
   },
   "layout": [
     "name",
