@@ -1,5 +1,7 @@
 # homebridge-ledup
 
+[![verified-by-homebridge](https://img.shields.io/badge/_-verified-blueviolet?color=%23491F59&style=flat&logoColor=%23FFFFFF&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
+
 Homebridge plugin for pre-lit Christmas trees controlled by the **LEDUP** iPhone app (Home Depot's Home Accents Holiday trees and similar). It sends the same Bluetooth LE broadcasts the app does, so the tree shows up in Apple Home with:
 
 - **Power**
